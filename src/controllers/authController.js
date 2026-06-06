@@ -6,6 +6,12 @@ const jwt = require("jsonwebtoken");
 sendOTP = async(req,res)=>{
   try{
     const {phone} = req.body;
+    if (!phone || !/^\d{10}$/.test(phone)) {
+    return res.status(400).json({
+        success: false,
+        message: "Phone number must be exactly 10 digits"
+    });
+}
 
     const otp = Math.floor(
       100000 + Math.random()*900000
@@ -37,7 +43,7 @@ sendOTP = async(req,res)=>{
 
 }
 
-const verifyOTP = async (req, res) => {
+const verifyOTP = async (req, res) =>{
     try {
 
         const { phone, otp } = req.body;
@@ -63,7 +69,9 @@ const verifyOTP = async (req, res) => {
         let user = await User.findOne({
             phone
         });
-
+        if(user){
+            console.log("User Exists. Login Logic to be implemented")
+        }
         if (!user) {
             user = await User.create({
                 phone,
@@ -102,8 +110,10 @@ const verifyOTP = async (req, res) => {
 };
 
 
+
 module.exports = {
     sendOTP,
     verifyOTP,
+
     
 };
