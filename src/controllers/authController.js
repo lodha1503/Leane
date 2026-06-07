@@ -69,9 +69,7 @@ const verifyOTP = async (req, res) =>{
         let user = await User.findOne({
             phone
         });
-        if(user){
-            console.log("User Exists. Login Logic to be implemented")
-        }
+        
         if (!user) {
             user = await User.create({
                 phone,

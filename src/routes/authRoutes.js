@@ -3,7 +3,6 @@ const router = express.Router();
 const User = require("../models/User");
 const { sendOTP,verifyOTP  } = require("../controllers/authController"); 
 const { getProfile } = require("../controllers/userController"); 
-
 const auth = require("../middlewares/authMiddleware");
 
 
