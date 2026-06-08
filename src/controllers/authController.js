@@ -111,7 +111,5 @@ const verifyOTP = async (req, res) =>{
 
 module.exports = {
     sendOTP,
-    verifyOTP,
-
-    
+    verifyOTP,    
 };

@@ -1,15 +1,26 @@
 const Cart = require("../models/Cart");
-const Products = require("../models/Products");
+const Product = require("../models/Product");
 
 
 
-const addToCart = async(req,res) => {
-    try{
-        const { productId , packSize, quantity } = req.body;
+const addToCart = async (req, res) => {
+    try {
+        const { productId, packSize, quantity } = req.body;
         const userId = req.user.id;
 
+        const qty = Number(quantity ?? 1);
+        const size = Number(packSize);
+
+        // 0. Validate quantity
+        if (!qty || qty <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid quantity"
+            });
+        }
+
         // 1. Check product exists
-        const product = await Products.findById(productId);
+        const product = await Product.findById(productId);
         if (!product) {
             return res.status(404).json({
                 success: false,
@@ -17,10 +28,11 @@ const addToCart = async(req,res) => {
             });
         }
 
-        // 2. Check pack size exists for this product
+        // 2. Check pack size exists
         const variantExists = product.variants.some(
-            variant => variant.packSize === packSize
+            variant => Number(variant.packSize) === size
         );
+
         if (!variantExists) {
             return res.status(400).json({
                 success: false,
@@ -28,70 +40,241 @@ const addToCart = async(req,res) => {
             });
         }
 
-
-        
         // 3. Find user's cart
-        let cart = await Cart.findOne({
-            user: userId
-        });
-        
+        let cart = await Cart.findOne({ user: userId });
+
         // 4. If cart doesn't exist, create one
-        if(!cart){
+        if (!cart) {
             cart = await Cart.create({
                 user: userId,
                 items: [
                     {
                         product: productId,
-                        packSize,
-                        quantity
-                    },
-                
+                        packSize: size,
+                        quantity: qty
+                    }
                 ]
             });
+
             return res.status(201).json({
                 success: true,
                 message: "Product added to cart",
                 cart
             });
         }
-        
-        // 5. Check if same product + same pack size already exists
+
+        // 5. Check if same product + packSize exists
         const cartIndex = cart.items.findIndex(
-            item => 
+            item =>
                 item.product.toString() === productId &&
-                item.packSize === packSize
+                Number(item.packSize) === size
         );
 
-        // 6. Increase quantity if found
-        if(cartIndex>-1){
-            cart.items[cartIndex].quantity+=quantity;
-        }
-        else{
-            // Add new item
+        // 6. Update or push
+        if (cartIndex > -1) {
+            cart.items[cartIndex].quantity += qty;
+        } else {
             cart.items.push({
                 product: productId,
-                packSize,
-                quantity
+                packSize: size,
+                quantity: qty
             });
         }
 
         await cart.save();
+
         return res.status(200).json({
             success: true,
             message: "Product added to cart",
             cart
         });
 
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
 
+const getCart = async(req,res) => {
+    try{
+        const userId= req.user.id;
+        const cart= await Cart.findOne({user:userId}).populate("items.product");
 
+        //Case :If user has not created the cart
+        if(!cart){
+            console.log(cart);
+            return res.status(404).json({
+                success:false,
+                message:"Cart was never Created",
+            });
+        }
 
+        if(cart.items.length === 0){
+            return res.status(404).json({
+                success:false,
+                message:"Cart is Empty",
+            })
+        }
+
+        // Case : Cart is found then populate
+
+        
+        return res.status(200).json({
+            success:true,
+            message:"Cart Fectched Successfully",
+            cart
+        });
     }catch(error){
         res.status(500).json({
+            success:false,
+            message:"Server Error",
+            error:error.message
+        })
+    }
+
+};
+
+const increaseQuantity = async(req,res) =>{
+    try{
+
+        const { itemId }= req.body;
+        const userId= req.user.id;
+
+        const cart = await Cart.findOne({user:userId});
+
+        if(!cart){
+            return res.status(404).json({
+                success:false,
+                message:"Cart Not found"
+            });
+        }
+
+        const itemIndex = cart.items.findIndex(
+            item => item.id.toString() === String(itemId) 
+        );
+
+        if (itemIndex === -1) {
+            return res.status(404).json({
+                success: false,
+                message: "Item not in cart"
+            });
+        }
+
+        cart.items[itemIndex].quantity+=1;
+
+        await cart.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Quantity increased Successfully",
+            cart
+        });
+
+    }catch(error){
+        return res.status(500).json({
             success: false,
             message: error.message
         });
     }
 
+    
 };
 
-module.exports = { addToCart };
+const decreaseQuantity = async (req, res) => {
+    try {
+        const { itemId } = req.body;
+        const userId = req.user.id;
+
+        const cart = await Cart.findOne({ user: userId });
+
+        if (!cart) {
+            return res.status(404).json({
+                success: false,
+                message: "Cart not found"
+            });
+        }
+
+        const itemIndex = cart.items.findIndex(
+            item => item.id.toString() === String(itemId) 
+        );
+
+
+        if (itemIndex === -1) {
+            return res.status(404).json({
+                success: false,
+                message: "Item not in cart"
+            });
+        }
+
+        cart.items[itemIndex].quantity -= 1;
+
+        // if quantity becomes 0 → remove item
+        if (cart.items[itemIndex].quantity <= 0) {
+            cart.items.splice(itemIndex, 1);
+        }
+
+        await cart.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Quantity decreased",
+            cart
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+const removeItem = async (req, res) => {
+    try {
+        const { itemId } = req.body;
+        const userId = req.user.id;
+
+        const cart = await Cart.findOne({ user: userId });
+
+        if (!cart) {
+            return res.status(404).json({
+                success: false,
+                message: "Cart not found"
+            });
+        }
+
+        const itemIndex = cart.items.findIndex(
+            item => item.id.toString() === String(itemId) 
+        );
+
+        if (itemIndex === -1) {
+            return res.status(404).json({
+                success: false,
+                message: "Item not found in cart"
+            });
+        }
+
+        cart.items.splice(itemIndex, 1);
+
+        await cart.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Item removed from cart",
+            cart
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+
+
+
+module.exports = { addToCart ,getCart , increaseQuantity, decreaseQuantity , removeItem};

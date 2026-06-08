@@ -1,14 +1,14 @@
-const Products= require("../models/Products");
+const Product= require("../models/Product");
 
 
 const getAllProducts = async(req,res) => {
     try{
-        const products = await Products.find({
+        const product = await Product.find({
             isActive:true
         });
         return res.status(200).json({
             success: true,
-            products
+            product
         });
         
     }catch(error){
@@ -22,7 +22,7 @@ const getAllProducts = async(req,res) => {
 const getProductById = async(req,res) => {
     try{
         const {id} = req.params;
-        const product = await Products.findById(id);
+        const product = await Product.findById(id);
         if (!product) {
             return res.status(404).json({
                 success: false,
