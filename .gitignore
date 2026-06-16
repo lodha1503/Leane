@@ -1,2 +1,4 @@
 node_modules/
 .env
+# Office temp/lock files
+~\$*
