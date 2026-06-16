@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>Leane · Protein Bars</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <!-- Header -->
+    <header class="app-header">
+        <div class="brand">
+            <span class="brand-dot"></span> Leane
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" id="accountBtn" type="button">
+                <span id="accountLabel">Login</span>
+            </button>
+            <button class="icon-btn cart-btn" id="cartBtn" type="button">
+                🛒 <span class="cart-badge" id="cartBadge" hidden>0</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="tabs" id="tabs">
+        <button class="tab is-active" data-view="shop" type="button">Shop</button>
+        <button class="tab" data-view="orders" type="button">Orders</button>
+        <button class="tab" data-view="demo" type="button">Concurrency</button>
+    </nav>
+
+    <main class="container">
+        <!-- SHOP -->
+        <section class="view is-active" id="view-shop">
+            <div class="legend">
+                <span><i class="dot ok"></i> In stock</span>
+                <span><i class="dot low"></i> Low</span>
+                <span><i class="dot out"></i> Sold out</span>
+            </div>
+            <div class="grid" id="productGrid">
+                <div class="empty">Loading products…</div>
+            </div>
+        </section>
+
+        <!-- ORDERS -->
+        <section class="view" id="view-orders">
+            <h2 class="view-title">Your orders</h2>
+            <div id="ordersList"><div class="empty">Login to see your orders.</div></div>
+        </section>
+
+        <!-- DEMO -->
+        <section class="view" id="view-demo">
+            <h2 class="view-title">Oversell stress test</h2>
+            <p class="muted small">
+                Fires many <strong>parallel</strong> orders at one pack size at the exact same time.
+                Watch: only as many succeed as there is stock — final stock never goes below 0.
+            </p>
+            <div class="card pad">
+                <label class="field">
+                    <span>Product</span>
+                    <select id="demoProduct"></select>
+                </label>
+                <label class="field">
+                    <span>Pack size</span>
+                    <select id="demoPack"></select>
+                </label>
+                <div class="field-row">
+                    <label class="field">
+                        <span>Parallel orders</span>
+                        <input type="number" id="demoAttempts" value="20" min="1" max="500" />
+                    </label>
+                    <label class="field">
+                        <span>Qty each</span>
+                        <input type="number" id="demoQty" value="1" min="1" />
+                    </label>
+                </div>
+                <div class="btn-row">
+                    <button class="btn primary" id="demoRun" type="button">Run test</button>
+                    <button class="btn ghost" id="demoReset" type="button">Reset stock</button>
+                </div>
+                <div id="demoResult"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Cart sheet -->
+    <div class="overlay" id="overlay" hidden></div>
+    <aside class="sheet" id="cartSheet" aria-hidden="true">
+        <div class="sheet-head">
+            <h2>Your cart</h2>
+            <button class="icon-btn" id="cartClose" type="button">✕</button>
+        </div>
+        <div class="sheet-body" id="cartItems"></div>
+        <div class="sheet-foot" id="cartFoot" hidden>
+            <div class="subtotal">
+                <span>Subtotal</span>
+                <strong id="cartSubtotal">₹0</strong>
+            </div>
+            <button class="btn primary block" id="checkoutBtn" type="button">Checkout</button>
+        </div>
+    </aside>
+
+    <!-- Login modal -->
+    <div class="modal" id="loginModal" hidden>
+        <div class="modal-card">
+            <button class="icon-btn modal-close" id="loginClose" type="button">✕</button>
+            <h2>Sign in</h2>
+            <div id="loginStep1">
+                <p class="muted small">Enter your 10-digit phone number.</p>
+                <input class="input" id="phoneInput" inputmode="numeric" maxlength="10" placeholder="9876543210" />
+                <button class="btn primary block" id="sendOtpBtn" type="button">Send OTP</button>
+            </div>
+            <div id="loginStep2" hidden>
+                <p class="muted small" id="otpHint">Enter the 6-digit OTP.</p>
+                <input class="input" id="otpInput" inputmode="numeric" maxlength="6" placeholder="123456" />
+                <button class="btn primary block" id="verifyOtpBtn" type="button">Verify & continue</button>
+                <button class="btn ghost block" id="backToPhone" type="button">Change number</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toasts -->
+    <div class="toasts" id="toasts"></div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

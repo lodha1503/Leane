@@ -1,56 +1,45 @@
 const User = require("../models/User");
-const redisClient = require("../../config/redis");
+const otpStore = require("../utils/otpStore");
 const jwt = require("jsonwebtoken");
+const { JWT_SECRET, OTP_TTL_SECONDS, isProd } = require("../config");
 
 
-sendOTP = async(req,res)=>{
-  try{
-    const {phone} = req.body;
-    if (!phone || !/^\d{10}$/.test(phone)) {
-    return res.status(400).json({
-        success: false,
-        message: "Phone number must be exactly 10 digits"
-    });
-}
+const sendOTP = async (req, res) => {
+    try {
+        const { phone } = req.body;
+        if (!phone || !/^\d{10}$/.test(phone)) {
+            return res.status(400).json({
+                success: false,
+                message: "Phone number must be exactly 10 digits"
+            });
+        }
 
-    const otp = Math.floor(
-      100000 + Math.random()*900000
-    ).toString();
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-    await redisClient.set(
-      `otp:${phone}`,
-      otp,
-      { EX: 300 }
-    );
-  
-    console.log("Generated OTP:", otp);
+        await otpStore.set(`otp:${phone}`, otp, OTP_TTL_SECONDS);
 
-  res.status(200).json({
-      success: true,
-      message: "OTP sent successfully"
-  });
-  }catch (error) {
+        console.log("Generated OTP:", otp);
 
+        return res.status(200).json({
+            success: true,
+            message: "OTP sent successfully",
+            // Dev convenience: surface the OTP so the UI can auto-fill it.
+            // Never sent in production.
+            ...(isProd ? {} : { devOtp: otp })
+        });
+    } catch (error) {
         res.status(500).json({
             success: false,
             message: error.message
         });
-
     }
-  
+};
 
-
-
-}
-
-const verifyOTP = async (req, res) =>{
+const verifyOTP = async (req, res) => {
     try {
-
         const { phone, otp } = req.body;
 
-        const storedOTP = await redisClient.get(
-            `otp:${phone}`
-        );
+        const storedOTP = await otpStore.get(`otp:${phone}`);
 
         if (!storedOTP) {
             return res.status(400).json({
@@ -66,29 +55,18 @@ const verifyOTP = async (req, res) =>{
             });
         }
 
-        let user = await User.findOne({
-            phone
-        });
-        
+        let user = await User.findOne({ phone });
+
         if (!user) {
-            user = await User.create({
-                phone,
-                isVerified: true
-            });
+            user = await User.create({ phone, isVerified: true });
         }
 
-        await redisClient.del(
-            `otp:${phone}`
-        );
+        await otpStore.del(`otp:${phone}`);
 
         const token = jwt.sign(
-            {
-                id: user._id
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: "7d"
-            }
+            { id: user._id },
+            JWT_SECRET,
+            { expiresIn: "7d" }
         );
 
         return res.status(200).json({
@@ -96,20 +74,16 @@ const verifyOTP = async (req, res) =>{
             token,
             user
         });
-
     } catch (error) {
-
         return res.status(500).json({
             success: false,
             message: error.message
         });
-
     }
 };
 
 
-
 module.exports = {
     sendOTP,
-    verifyOTP,    
+    verifyOTP
 };

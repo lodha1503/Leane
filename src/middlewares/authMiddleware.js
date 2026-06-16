@@ -1,29 +1,27 @@
 const jwt = require("jsonwebtoken");
+const { JWT_SECRET } = require("../config");
 
-const auth = (req,res,next)=>{
-    try{
+const auth = (req, res, next) => {
+    try {
         const authHeader = req.headers.authorization;
 
-        if(!authHeader){
+        if (!authHeader) {
             return res.status(401).json({
-                success:false,
-                message:"Token Missing"
+                success: false,
+                message: "Token Missing"
             });
         }
 
         const token = authHeader.split(" ")[1];
 
-        const decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET
-        );
+        const decoded = jwt.verify(token, JWT_SECRET);
         req.user = decoded;
         next();
-    }catch(error){
+    } catch (error) {
         res.status(401).json({
-            success:false,
-            message:"Invalid token"
-        })
+            success: false,
+            message: "Invalid token"
+        });
     }
 };
 
