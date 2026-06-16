@@ -1,4 +1,3 @@
-const path = require("path");
 const express = require("express");
 const mongoose = require("mongoose");
 const dotenv = require("dotenv");
@@ -15,23 +14,14 @@ const { seedProducts } = require("./src/controllers/productController");
 const app = express();
 app.use(express.json());
 
+// Health check
+app.get("/", (req, res) => res.json({ status: "ok", service: "leane-api" }));
+
 // API routes
 app.use("/api/auth", authRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);
-
-// Static UI (served from /public)
-const publicDir = path.join(__dirname, "public");
-app.use(express.static(publicDir));
-
-// SPA fallback: any non-API GET serves the app shell.
-app.use((req, res, next) => {
-    if (req.method === "GET" && !req.path.startsWith("/api")) {
-        return res.sendFile(path.join(publicDir, "index.html"));
-    }
-    next();
-});
 
 mongoose
     .connect(MONGO_URI)
