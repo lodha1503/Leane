@@ -4,7 +4,7 @@ Supersedes the checkout and order-index sections (4 and 5) of `BACKEND_CHANGES.m
 
 ## Setup
 
-1. `npm install`, then `cp .env.example .env`.
+1. In the `backend` folder: `npm install`, then `cp .env.example .env`.
 2. Put your Razorpay **test** keys in `.env` (Dashboard > Account & Settings > API Keys).
 3. Dashboard > Webhooks: add `https://<your-api>/api/payments/webhook` with a secret of your
    choice, and put the same secret in `RAZORPAY_WEBHOOK_SECRET`. Events: `payment.authorized`,
