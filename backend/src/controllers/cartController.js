@@ -225,6 +225,7 @@ const cartTotal = async (req, res) => {
                 success: true,
                 message: "Cart is empty",
                 subtotal: 0,
+                codFee: COD_FEE,
                 totalItems: 0,
                 issues: [],
                 cart: cart || null
