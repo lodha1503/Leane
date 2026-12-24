@@ -1,0 +1,67 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api";
+import { useAuth } from "./auth";
+import { awaitsPayment } from "./format";
+
+export const useProducts = () =>
+    useQuery({ queryKey: ["products"], queryFn: async () => (await api.get("/products")).product });
+
+export const useProduct = (id) =>
+    useQuery({ queryKey: ["products", id], queryFn: async () => (await api.get(`/products/${id}`)).product });
+
+// /cart/total returns the cart with its products, the subtotal and any stock problems.
+export function useCart() {
+    const { signedIn } = useAuth();
+    return useQuery({ queryKey: ["cart"], queryFn: () => api.get("/cart/total"), enabled: signedIn });
+}
+
+export function useCartAction(action) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (body) => api.post(`/cart/${action}`, body),
+        // Also after an error: it usually means our view of the stock is out of date.
+        onSettled: async () => {
+            // A first load still under way may have read the cart before this change, and
+            // invalidating alone would keep waiting for that old answer. Drop it first.
+            await queryClient.cancelQueries({ queryKey: ["cart"] });
+            await queryClient.invalidateQueries({ queryKey: ["cart"] });
+        }
+    });
+}
+
+export const useOrders = () =>
+    useQuery({ queryKey: ["orders"], queryFn: async () => (await api.get("/orders")).orders });
+
+export const useOrder = (id) =>
+    useQuery({
+        queryKey: ["orders", id],
+        queryFn: async () => (await api.get(`/orders/${id}`)).order,
+        // While payment is open, the webhook or the expiry job can change it any time.
+        refetchInterval: (query) => (query.state.data && awaitsPayment(query.state.data) ? 8000 : false)
+    });
+
+export function useStoreOrder() {
+    const queryClient = useQueryClient();
+    return (order) => {
+        queryClient.setQueryData(["orders", order._id], order);
+        queryClient.invalidateQueries({ queryKey: ["orders"], exact: true });
+        queryClient.invalidateQueries({ queryKey: ["products"] });
+    };
+}
+
+export function useSecondsUntil(when) {
+    const left = () => (when ? Math.max(0, Math.ceil((new Date(when) - Date.now()) / 1000)) : null);
+    const [seconds, setSeconds] = useState(left);
+    useEffect(() => {
+        setSeconds(left());
+        if (!when) return;
+        const timer = setInterval(() => setSeconds(left()), 1000);
+        return () => clearInterval(timer);
+    }, [when]);
+    return seconds;
+}
+
+export function useTitle(title) {
+    useEffect(() => { document.title = title ? `${title} | Leané` : "Leané protein bars"; }, [title]);
+}
