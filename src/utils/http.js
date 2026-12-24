@@ -1,0 +1,28 @@
+const mongoose = require("mongoose");
+
+// An error whose message is safe to show to the client.
+class HttpError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+        this.expose = true;
+    }
+}
+
+// Only accept 24-char hex strings: rejects objects such as { "$ne": null } too.
+const isId = (v) => typeof v === "string" && /^[a-f\d]{24}$/i.test(v) && mongoose.isValidObjectId(v);
+
+// Express 5 forwards rejected promises here on its own.
+const errorHandler = (err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    if (err.expose && err.status) {
+        return res.status(err.status).json({ success: false, message: err.message });
+    }
+    if (err.name === "ValidationError") {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+    console.error(`${req.method} ${req.path} failed:`, err);
+    return res.status(500).json({ success: false, message: "Something went wrong, please try again." });
+};
+
+module.exports = { HttpError, isId, errorHandler };
