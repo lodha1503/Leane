@@ -1,165 +1,75 @@
-const Cart = require("../models/Cart");
-const Product = require("../models/Product");
 const Order = require("../models/Order");
+const { checkout, cancel } = require("../services/orders");
+const { processRefunds } = require("../services/payments");
+const { HttpError, isId } = require("../utils/http");
 
-/*
- * placeOrder — the real concurrency guard.
- *
- * Why this fixes the "5 stock, 5 buyers at once" oversell:
- * Each item's stock is decremented with ONE atomic conditional update —
- *     findOneAndUpdate({ variant has stock >= qty }, { $inc: stock -qty })
- * MongoDB serializes writes per document, and re-checks the `stock >= qty`
- * predicate at write time, so only as many requests as there is stock can win.
- * The rest get null back and are rejected. Stock can never go negative.
- *
- * All-or-nothing across multiple products (saga pattern):
- * We decrement items one by one and remember what we took. If any item can't be
- * satisfied, we roll back (compensate) every decrement already made with $inc +qty,
- * so a multi-item order never half-succeeds. (On a replica set you could instead
- * wrap this in a session.startTransaction(); the saga works on standalone Mongo too.)
- *
- * Idempotency: a repeated idempotencyKey returns the existing order instead of
- * charging / decrementing twice (double-checkout / double-click).
- */
-const placeOrder = async (req, res) => {
-    const userId = req.user.id;
-    const idempotencyKey = req.body.idempotencyKey || req.headers["idempotency-key"];
+// Someone else's order looks the same as one that doesn't exist.
+const findOwnOrder = async (req, id) => {
+    const order = isId(id) && (await Order.findOne({ _id: id, user: req.user.id, status: { $ne: "PENDING" } }));
+    if (!order) throw new HttpError(404, "Order not found");
+    return order;
+};
 
-    try {
-        // Fast path: this order was already placed with the same key.
-        if (idempotencyKey) {
-            const existing = await Order.findOne({ user: userId, idempotencyKey });
-            if (existing) {
-                return res.status(200).json({
-                    success: true,
-                    idempotent: true,
-                    message: "Order already placed",
-                    order: existing
-                });
-            }
-        }
-
-        const cart = await Cart.findOne({ user: userId }).populate("items.product");
-        if (!cart || cart.items.length === 0) {
-            return res.status(400).json({ success: false, message: "Your cart is empty" });
-        }
-
-        const decremented = []; // { productId, packSize, quantity } for rollback
-        const orderItems = [];
-        let subtotal = 0;
-
-        try {
-            for (const item of cart.items) {
-                const product = item.product;
-                const packSize = Number(item.packSize);
-
-                // Re-validate at checkout time (product could be deleted/deactivated since add).
-                if (!product || !product.isActive) {
-                    throw withCode("UNAVAILABLE", "A product in your cart is no longer available.");
-                }
-                const variant = product.variants.find((v) => Number(v.packSize) === packSize);
-                if (!variant) {
-                    throw withCode("UNAVAILABLE", `${product.name} (${packSize}-pack) is no longer available.`);
-                }
-
-                // Atomic conditional decrement — the anti-oversell guard.
-                const updated = await Product.findOneAndUpdate(
-                    {
-                        _id: product._id,
-                        variants: { $elemMatch: { packSize, stock: { $gte: item.quantity } } }
-                    },
-                    { $inc: { "variants.$.stock": -item.quantity } },
-                    { new: true }
-                );
-
-                if (!updated) {
-                    throw withCode(
-                        "OUT_OF_STOCK",
-                        `Sorry, ${product.name} (${packSize}-pack) just went out of stock.`
-                    );
-                }
-
-                decremented.push({ productId: product._id, packSize, quantity: item.quantity });
-                orderItems.push({
-                    product: product._id,
-                    name: product.name,
-                    packSize,
-                    price: variant.price,
-                    quantity: item.quantity
-                });
-                subtotal += variant.price * item.quantity;
-            }
-
-            // Persist the order (unique idempotencyKey blocks a duplicate at the DB level).
-            const order = await Order.create({
-                user: userId,
-                items: orderItems,
-                subtotal,
-                status: "PLACED",
-                ...(idempotencyKey ? { idempotencyKey } : {})
-            });
-
-            // Clear the cart so it can't be checked out again.
-            await Cart.findOneAndUpdate({ user: userId }, { $set: { items: [] } });
-
-            return res.status(201).json({
-                success: true,
-                message: "Order placed successfully",
-                order
-            });
-        } catch (err) {
-            // Roll back every decrement we already made (compensating action).
-            await rollback(decremented);
-
-            // Two requests with the same key raced past the fast-path check.
-            if (err && err.code === 11000 && idempotencyKey) {
-                const existing = await Order.findOne({ user: userId, idempotencyKey });
-                if (existing) {
-                    return res.status(200).json({
-                        success: true,
-                        idempotent: true,
-                        message: "Order already placed",
-                        order: existing
-                    });
-                }
-            }
-
-            const message = err && err.expose ? err.message : "Checkout failed, please try again.";
-            return res.status(409).json({ success: false, message });
-        }
-    } catch (error) {
-        return res.status(500).json({ success: false, message: error.message });
+const parsePaymentMethod = (value) => {
+    if (value === undefined) return undefined;
+    if (!["UPI", "ONLINE", "COD"].includes(value)) {
+        throw new HttpError(400, "paymentMethod must be UPI, ONLINE or COD");
     }
+    return value;
+};
+
+// POST /api/orders/checkout — the concurrency handling is in services/orders.js
+const placeOrder = async (req, res) => {
+    const body = req.body || {};
+    const idempotencyKey = body.idempotencyKey || req.headers["idempotency-key"];
+    if (idempotencyKey && (typeof idempotencyKey !== "string" || idempotencyKey.length > 200)) {
+        throw new HttpError(400, "Invalid idempotencyKey");
+    }
+
+    const paymentMethod = parsePaymentMethod(body.paymentMethod) || "ONLINE";
+    if (paymentMethod === "COD" && !body.shippingAddress) {
+        throw new HttpError(400, "shippingAddress is required for cash on delivery");
+    }
+
+    const { order, idempotent } = await checkout(req.user.id, {
+        idempotencyKey,
+        shippingAddress: body.shippingAddress,
+        paymentMethod
+    });
+    return res.status(idempotent ? 200 : 201).json({
+        success: true,
+        ...(idempotent ? { idempotent: true } : {}),
+        message: idempotent ? "Order already placed" : "Order placed successfully",
+        order
+    });
 };
 
 const getOrders = async (req, res) => {
-    try {
-        const orders = await Order.find({ user: req.user.id }).sort({ createdAt: -1 });
-        return res.status(200).json({ success: true, orders });
-    } catch (error) {
-        return res.status(500).json({ success: false, message: error.message });
-    }
+    const orders = await Order.find({ user: req.user.id, status: { $ne: "PENDING" } }).sort({ createdAt: -1 });
+    return res.status(200).json({ success: true, orders });
 };
 
-// --- helpers ---
-function withCode(code, message) {
-    const e = new Error(message);
-    e.code = code;
-    e.expose = true; // safe to show this message to the client
-    return e;
-}
+const getOrder = async (req, res) => {
+    return res.status(200).json({ success: true, order: await findOwnOrder(req, req.params.id) });
+};
 
-async function rollback(decremented) {
-    for (const d of decremented) {
-        try {
-            await Product.updateOne(
-                { _id: d.productId, "variants.packSize": d.packSize },
-                { $inc: { "variants.$.stock": d.quantity } }
-            );
-        } catch (_) {
-            // best-effort restore; log in a real system for reconciliation
+// Allowed until the order ships. A paid order is refunded in full.
+const cancelOrder = async (req, res) => {
+    let order;
+    // Second round: the order was paid or cancelled between our read and our write.
+    for (let attempt = 0; attempt < 2; attempt++) {
+        order = await findOwnOrder(req, req.params.id);
+        if (order.status === "CANCELLED") break;
+        const cancelled = await cancel(order, ["PLACED", "PAID"]);
+        if (cancelled) {
+            order = cancelled.refunds.length ? await processRefunds(cancelled._id) : cancelled;
+            break;
         }
     }
-}
+    if (order.status !== "CANCELLED") {
+        throw new HttpError(409, `Order is ${order.status.toLowerCase()} and can't be cancelled`);
+    }
+    return res.status(200).json({ success: true, message: "Order cancelled", order });
+};
 
-module.exports = { placeOrder, getOrders };
+module.exports = { placeOrder, getOrders, getOrder, cancelOrder, findOwnOrder, parsePaymentMethod };

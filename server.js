@@ -1,44 +1,45 @@
-const express = require("express");
+require("dotenv").config();
+
 const mongoose = require("mongoose");
-const dotenv = require("dotenv");
-
-dotenv.config();
-
-const { PORT, NODE_ENV, MONGO_URI } = require("./src/config");
-const authRoutes = require("./src/routes/authRoutes");
-const productRoutes = require("./src/routes/productRoutes");
-const cartRoutes = require("./src/routes/cartRoutes");
-const orderRoutes = require("./src/routes/orderRoutes");
+const { PORT, isProd, MONGO_URI } = require("./src/config");
+const app = require("./src/app");
+const { connect } = require("./src/db");
+const { startSweeper } = require("./src/services/sweeper");
 const { seedProducts } = require("./src/controllers/productController");
 
-const app = express();
-app.use(express.json());
+async function main() {
+    await connect(MONGO_URI);
+    console.log("MongoDB connected");
 
-// Health check
-app.get("/", (req, res) => res.json({ status: "ok", service: "leane-api" }));
-
-// API routes
-app.use("/api/auth", authRoutes);
-app.use("/api/products", productRoutes);
-app.use("/api/cart", cartRoutes);
-app.use("/api/orders", orderRoutes);
-
-mongoose
-    .connect(MONGO_URI)
-    .then(async () => {
-        console.log("MongoDB connected");
-
-        if (NODE_ENV !== "production") {
-            try {
-                const out = await seedProducts();
-                console.log(out.seeded ? `Seeded ${out.count} demo products` : `Products present (${out.count})`);
-            } catch (e) {
-                console.log("Seed skipped:", e.message);
-            }
+    if (!isProd) {
+        try {
+            const out = await seedProducts();
+            console.log(out.seeded ? `Seeded ${out.count} demo products` : `Products present (${out.count})`);
+        } catch (e) {
+            console.log("Seed skipped:", e.message);
         }
+    }
 
-        app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
-    })
-    .catch((err) => {
-        console.log("DB connection failed:", err);
+    const sweeper = startSweeper();
+    const server = app.listen(PORT, (err) => {
+        if (err) throw err;
+        console.log(`Server running on http://localhost:${PORT}`);
     });
+
+    // Let running requests (checkouts, payments) finish before exiting.
+    const stop = () => {
+        clearInterval(sweeper);
+        setTimeout(() => process.exit(1), 10_000).unref();
+        server.close(async () => {
+            await mongoose.disconnect();
+            process.exit(0);
+        });
+    };
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+}
+
+main().catch((err) => {
+    console.error("Startup failed:", err);
+    process.exit(1);
+});
