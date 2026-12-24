@@ -364,3 +364,8 @@ end-to-end, in order, with the fix applied for each.
   add a retry loop for `TransientTransactionError` / `WriteConflict` (#16).
 - **A `409` at checkout is expected behaviour**, not a bug — it's the oversell guard
   rejecting an order whose stock ran out after the item was added to the cart.
+
+---
+
+> **Update 2026-12-24:** checkout and the order index (sections 4 and 5) were reworked, and payments
+> and admin were added. See [PAYMENTS_AND_ORDERS.md](PAYMENTS_AND_ORDERS.md).

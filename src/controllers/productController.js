@@ -1,5 +1,6 @@
 const Product = require("../models/Product");
 const { isProd } = require("../config");
+const { isId } = require("../utils/http");
 
 const getAllProducts = async (req, res) => {
     try {
@@ -13,8 +14,8 @@ const getAllProducts = async (req, res) => {
 const getProductById = async (req, res) => {
     try {
         const { id } = req.params;
-        const product = await Product.findById(id);
-        if (!product) {
+        const product = isId(id) && (await Product.findById(id));
+        if (!product || !product.isActive) {
             return res.status(404).json({ success: false, message: "Product not found" });
         }
         return res.status(200).json({ success: true, product });
@@ -57,7 +58,7 @@ const stressTest = async (req, res) => {
             Product.findOneAndUpdate(
                 { _id: id, variants: { $elemMatch: { packSize, stock: { $gte: qtyEach } } } },
                 { $inc: { "variants.$.stock": -qtyEach } },
-                { new: true }
+                { returnDocument: "after" }
             )
                 .then((r) => !!r)
                 .catch(() => false)
