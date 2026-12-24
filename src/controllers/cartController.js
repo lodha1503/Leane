@@ -1,5 +1,8 @@
 const Cart = require("../models/Cart");
 const Product = require("../models/Product");
+const { addLine } = require("../services/cart");
+const { isId } = require("../utils/http");
+const { COD_FEE } = require("../config");
 
 /*
  * Concurrency note:
@@ -7,24 +10,27 @@ const Product = require("../models/Product");
  * instead of read -> modify -> save(). That removes the "lost update" race where
  * two parallel requests both read the same cart and the second save overwrites the
  * first. The cart is a wishlist — the real stock guard happens atomically at
- * checkout (see orderController.placeOrder).
+ * checkout (see services/orders.js).
  */
 
 // 1. ADD TO CART — atomic upsert (race-safe for double-clicks and brand-new carts)
 const addToCart = async (req, res) => {
     try {
-        const { productId, packSize, quantity } = req.body;
+        const { productId, packSize, quantity } = req.body || {};
         const userId = req.user.id;
 
         const qty = Number(quantity ?? 1);
         const size = Number(packSize);
 
-        if (!productId || !qty || qty <= 0) {
+        if (!isId(productId)) {
+            return res.status(400).json({ success: false, message: "Invalid productId" });
+        }
+        if (!Number.isInteger(qty) || qty <= 0) {
             return res.status(400).json({ success: false, message: "Invalid quantity" });
         }
 
         const product = await Product.findById(productId);
-        if (!product) {
+        if (!product || !product.isActive) {
             return res.status(404).json({ success: false, message: "Product not found" });
         }
 
@@ -35,43 +41,17 @@ const addToCart = async (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid pack size" });
         }
 
-        // Friendly hint only — the binding stock check is atomic at checkout.
-        if (qty > selectedVariant.stock) {
+        // Caps the line's total at current stock. The binding check is at checkout.
+        const cart = await addLine(
+            userId,
+            { product: product._id, packSize: size, quantity: qty },
+            selectedVariant.stock
+        );
+        if (!cart) {
             return res.status(400).json({
                 success: false,
                 message: `Only ${selectedVariant.stock} items available in stock`
             });
-        }
-
-        // (a) Atomically bump the quantity if this product+packSize line already exists.
-        let cart = await Cart.findOneAndUpdate(
-            { user: userId, items: { $elemMatch: { product: productId, packSize: size } } },
-            { $inc: { "items.$.quantity": qty } },
-            { new: true }
-        );
-
-        // (b) No matching line yet -> atomically push it. upsert creates the cart if
-        //     it doesn't exist, which avoids the duplicate-cart 500 on first double-click.
-        if (!cart) {
-            try {
-                cart = await Cart.findOneAndUpdate(
-                    { user: userId },
-                    { $push: { items: { product: productId, packSize: size, quantity: qty } } },
-                    { new: true, upsert: true }
-                );
-            } catch (err) {
-                // Two simultaneous first-time adds can collide on the unique user index.
-                // The cart now exists, so retry the push as a plain update.
-                if (err && err.code === 11000) {
-                    cart = await Cart.findOneAndUpdate(
-                        { user: userId },
-                        { $push: { items: { product: productId, packSize: size, quantity: qty } } },
-                        { new: true }
-                    );
-                } else {
-                    throw err;
-                }
-            }
         }
 
         return res.status(200).json({
@@ -111,7 +91,10 @@ const getCart = async (req, res) => {
 // 3. INCREASE QUANTITY — atomic, guarded by the variant's REAL stock (no hardcoded 60)
 const increaseQuantity = async (req, res) => {
     try {
-        const { itemId } = req.body;
+        const { itemId } = req.body || {};
+        if (!isId(itemId)) {
+            return res.status(400).json({ success: false, message: "Invalid itemId" });
+        }
         const userId = req.user.id;
 
         const cart = await Cart.findOne({ user: userId });
@@ -136,7 +119,7 @@ const increaseQuantity = async (req, res) => {
         const updated = await Cart.findOneAndUpdate(
             { user: userId, items: { $elemMatch: { _id: itemId, quantity: { $lt: available } } } },
             { $inc: { "items.$.quantity": 1 } },
-            { new: true }
+            { returnDocument: "after" }
         );
 
         if (!updated) {
@@ -159,14 +142,17 @@ const increaseQuantity = async (req, res) => {
 // 4. DECREASE QUANTITY — atomic; drops to 0 -> removes the line
 const decreaseQuantity = async (req, res) => {
     try {
-        const { itemId } = req.body;
+        const { itemId } = req.body || {};
+        if (!isId(itemId)) {
+            return res.status(400).json({ success: false, message: "Invalid itemId" });
+        }
         const userId = req.user.id;
 
         // Decrement only while quantity > 1 (atomic).
         const updated = await Cart.findOneAndUpdate(
             { user: userId, items: { $elemMatch: { _id: itemId, quantity: { $gt: 1 } } } },
             { $inc: { "items.$.quantity": -1 } },
-            { new: true }
+            { returnDocument: "after" }
         );
 
         if (updated) {
@@ -177,11 +163,12 @@ const decreaseQuantity = async (req, res) => {
             });
         }
 
-        // quantity was 1 (or the predicate didn't match) -> remove the line atomically.
+        // Quantity was 1 -> remove the line. Re-check it in the $pull, so a parallel
+        // increase isn't thrown away together with the line.
         const removed = await Cart.findOneAndUpdate(
             { user: userId },
-            { $pull: { items: { _id: itemId } } },
-            { new: true }
+            { $pull: { items: { _id: itemId, quantity: { $lte: 1 } } } },
+            { returnDocument: "after" }
         );
 
         if (!removed) {
@@ -201,13 +188,16 @@ const decreaseQuantity = async (req, res) => {
 // 5. REMOVE ITEM — atomic $pull
 const removeItem = async (req, res) => {
     try {
-        const { itemId } = req.body;
+        const { itemId } = req.body || {};
+        if (!isId(itemId)) {
+            return res.status(400).json({ success: false, message: "Invalid itemId" });
+        }
         const userId = req.user.id;
 
         const cart = await Cart.findOneAndUpdate(
             { user: userId },
             { $pull: { items: { _id: itemId } } },
-            { new: true }
+            { returnDocument: "after" }
         );
 
         if (!cart) {
@@ -291,6 +281,7 @@ const cartTotal = async (req, res) => {
             success: true,
             message: "Cart total calculated successfully!",
             subtotal,
+            codFee: COD_FEE, // added only if the customer picks cash on delivery
             totalItems,
             issues,
             cart

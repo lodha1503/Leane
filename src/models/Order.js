@@ -11,23 +11,94 @@ const orderItemSchema = new mongoose.Schema(
     { _id: false }
 );
 
+const addressSchema = new mongoose.Schema(
+    {
+        name: { type: String, required: true, trim: true, maxlength: 100 },
+        phone: { type: String, required: true, match: [/^\d{10}$/, "Address phone must be 10 digits"] },
+        line1: { type: String, required: true, trim: true, maxlength: 200 },
+        line2: { type: String, trim: true, maxlength: 200 },
+        city: { type: String, required: true, trim: true, maxlength: 100 },
+        state: { type: String, required: true, trim: true, maxlength: 100 },
+        pincode: { type: String, required: true, match: [/^[1-9]\d{5}$/, "Pincode must be 6 digits"] }
+    },
+    { _id: false }
+);
+
+const refundSchema = new mongoose.Schema(
+    {
+        paymentId: { type: String, required: true },
+        reason: String,
+        // PENDING: we owe it, not requested yet. INITIATED: gateway accepted it.
+        status: { type: String, enum: ["PENDING", "INITIATED", "PROCESSED", "FAILED"], default: "PENDING" },
+        refundId: String,
+        leaseUntil: Date,   // stops two workers requesting the same refund
+        lastError: String
+    },
+    { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
     {
         user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
         items: [orderItemSchema],
         subtotal: { type: Number, required: true },
+        codFee: { type: Number, default: 0 },    // only on COD orders; see `total` below
+        shippingAddress: addressSchema,
+        /*
+         * PENDING    checkout is still reserving stock (never shown to users)
+         * PLACED     stock reserved. Prepaid: waiting for payment until expiresAt.
+         *            COD: confirmed, ready to ship, never expires.
+         * PAID -> SHIPPED -> DELIVERED   (COD goes straight from PLACED to SHIPPED)
+         * RETURNED   COD parcel that was refused or came back
+         * CANCELLED  by the user, or automatically when the payment window ends
+         */
         status: {
             type: String,
-            enum: ["PLACED", "PAID", "CANCELLED"],
+            enum: ["PENDING", "PLACED", "PAID", "SHIPPED", "DELIVERED", "RETURNED", "CANCELLED"],
             default: "PLACED"
         },
+        // HELD: products still carry reservations for this order.
+        // RELEASED: returned to stock (cancelled). CONSUMED: gone for good (shipped).
+        stockState: { type: String, enum: ["HELD", "RELEASED", "CONSUMED"] },
+        expiresAt: Date,
+        // UPI: Google Pay, PhonePe etc. ONLINE: anything Razorpay offers.
+        paymentMethod: { type: String, enum: ["UPI", "ONLINE", "COD"], default: "ONLINE" },
+        payment: {
+            gatewayOrderId: String,
+            paymentId: String,
+            paidAt: Date,
+            lastError: String
+        },
+        refunds: [refundSchema],
         // Idempotency: a client sends the same key if it retries / double-clicks.
         idempotencyKey: { type: String }
     },
-    { timestamps: true }
+    // Indexes are built by src/db.js, after it drops the old broken one.
+    { timestamps: true, autoIndex: false, id: false, toJSON: { virtuals: true } }
 );
 
-// One order per (user, idempotencyKey). sparse so orders without a key don't collide.
-orderSchema.index({ user: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+// What the customer pays. Online payments never include the COD fee.
+orderSchema.virtual("total").get(function () {
+    return Math.round((this.subtotal + (this.codFee || 0)) * 100) / 100;
+});
+
+// One order per (user, idempotencyKey). This must be a partial index: a *sparse*
+// compound index still includes orders without a key (because `user` is set), which
+// limited every user to a single key-less order.
+orderSchema.index(
+    { user: 1, idempotencyKey: 1 },
+    {
+        name: "user_idempotencyKey_unique",
+        unique: true,
+        partialFilterExpression: { idempotencyKey: { $type: "string" } }
+    }
+);
+orderSchema.index(
+    { "payment.gatewayOrderId": 1 },
+    { unique: true, partialFilterExpression: { "payment.gatewayOrderId": { $type: "string" } } }
+);
+orderSchema.index({ status: 1, expiresAt: 1 });
+orderSchema.index({ stockState: 1, status: 1 });
+orderSchema.index({ "refunds.status": 1 });
 
 module.exports = mongoose.model("Order", orderSchema);
