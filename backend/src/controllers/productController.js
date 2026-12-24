@@ -90,8 +90,8 @@ const stressTest = async (req, res) => {
 // Seed / reset demo catalog (dev only via the route; also called once on server start).
 const SEED = [
     {
-        name: "Choco Fudge Crunch",
-        description: "Rich double-chocolate protein bar with a crunchy core.",
+        name: "Chocolate Brownie",
+        description: "Rich, fudgy brownie with a dark chocolate drizzle.",
         price: 120,
         proteinPerBarGrams: 20,
         variants: [
@@ -117,7 +117,7 @@ const SEED = [
         name: "Cookies & Cream",
         description: "Classic cookies-and-cream flavour with real cookie bits.",
         price: 125,
-        proteinPerBarGrams: 19,
+        proteinPerBarGrams: 20,
         variants: [
             { packSize: 1, price: 125, stock: 3 },
             { packSize: 6, price: 690, stock: 0 },

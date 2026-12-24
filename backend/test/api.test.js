@@ -159,6 +159,7 @@ test("cart quantity can't pass stock; bad input is a 400", async () => {
     const rs = await many(10, () => add(u, p));
     assert.equal(rs.filter((r) => r.status === 200).length, 5);
     assert.equal((await add(u, p, 1.5)).status, 400);
+    assert.equal((await call((await newUser()).token, "GET", "/api/cart/total")).codFee, 20); // also when empty
     assert.equal((await call(u.token, "POST", "/api/cart/remove", { itemId: { $ne: null } })).status, 400);
 });
 
