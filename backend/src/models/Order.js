@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { onlineTotal, codTotal } = require("../services/pricing");
+const { ALL: PAYMENT_METHODS } = require("../services/methods");
 
 const orderItemSchema = new mongoose.Schema(
     {
@@ -43,6 +45,9 @@ const orderSchema = new mongoose.Schema(
         items: [orderItemSchema],
         subtotal: { type: Number, required: true },
         codFee: { type: Number, default: 0 },    // only on COD orders; see `total` below
+        deliveryFee: { type: Number, default: 0 },
+        coupon: { code: String, discount: Number },
+        prepaidOffer: { type: Number, default: 0 }, // taken off if paid online
         shippingAddress: addressSchema,
         /*
          * PENDING    checkout is still reserving stock (never shown to users)
@@ -61,8 +66,8 @@ const orderSchema = new mongoose.Schema(
         // RELEASED: returned to stock (cancelled). CONSUMED: gone for good (shipped).
         stockState: { type: String, enum: ["HELD", "RELEASED", "CONSUMED"] },
         expiresAt: Date,
-        // UPI: Google Pay, PhonePe etc. ONLINE: anything Razorpay offers.
-        paymentMethod: { type: String, enum: ["UPI", "ONLINE", "COD"], default: "ONLINE" },
+        // ONLINE: anything Razorpay offers. See services/methods.js.
+        paymentMethod: { type: String, enum: PAYMENT_METHODS, default: "ONLINE" },
         payment: {
             gatewayOrderId: String,
             paymentId: String,
@@ -77,9 +82,14 @@ const orderSchema = new mongoose.Schema(
     { timestamps: true, autoIndex: false, id: false, toJSON: { virtuals: true } }
 );
 
-// What the customer pays. Online payments never include the COD fee.
+// The price of paying online never changes, even while the order is set to COD: the
+// Razorpay order is created for this amount, and it can still be paid.
+orderSchema.virtual("onlineTotal").get(function () {
+    return onlineTotal(this);
+});
+// What the customer pays the way the order stands now.
 orderSchema.virtual("total").get(function () {
-    return Math.round((this.subtotal + (this.codFee || 0)) * 100) / 100;
+    return this.paymentMethod === "COD" ? codTotal(this, this.codFee || 0) : onlineTotal(this);
 });
 
 // One order per (user, idempotencyKey). This must be a partial index: a *sparse*

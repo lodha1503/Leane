@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api";
 import { Bar } from "../components/Bar";
+import { PriceLines } from "../components/PriceLines";
 import { Button, Dialog, ErrorState, Loading, Notice, Status, useToast } from "../components/ui";
 import { useCart, useOrder, useSecondsUntil, useStoreOrder, useTitle } from "../hooks";
 import { METHOD_LABEL, awaitsPayment, dateTime, isCod, money, orderNumber, packLabel } from "../format";
@@ -56,8 +57,7 @@ function Details({ order }) {
                 <aside className="summary">
                     <h2>Summary</h2>
                     <dl>
-                        <div><dt>Subtotal</dt><dd>{money(order.subtotal)}</dd></div>
-                        {order.codFee > 0 && <div><dt>Cash on delivery fee</dt><dd>{money(order.codFee)}</dd></div>}
+                        <PriceLines price={order} cod={isCod(order)} />
                         <div className="total"><dt>Total</dt><dd>{money(order.total)}</dd></div>
                         {(isCod(order) || order.payment?.paidAt) && <div><dt>Payment</dt><dd>{METHOD_LABEL[order.paymentMethod]}</dd></div>}
                     </dl>
@@ -110,6 +110,11 @@ function Refunds({ order }) {
     return order.refunds.map((r) => <p key={r.paymentId}>{text[r.status]}</p>);
 }
 
+const PAY_LABEL = {
+    UPI: "Pay with UPI", CARD: "Pay by card", NETBANKING: "Pay with netbanking", WALLET: "Pay with a wallet",
+    EMI: "Pay with EMI", PAYLATER: "Use pay later"
+};
+
 function Pay({ order, startNow }) {
     const storeOrder = useStoreOrder();
     const toast = useToast();
@@ -155,22 +160,23 @@ function Pay({ order, startNow }) {
         return <Notice tone="bad">This order has no delivery address, so it can't be paid. Please cancel it and order again.</Notice>;
     }
     const busy = online.isPending || cod.isPending;
-    const other = order.paymentMethod === "UPI" ? ["ONLINE", "Use card or netbanking"] : ["UPI", "Use a UPI app"];
     return (
         <section className="pay">
-            <h2>Pay {money(order.subtotal)} to confirm</h2>
+            <h2>Pay {money(order.onlineTotal)} to confirm</h2>
             {seconds !== null && (
                 <p>We're holding your bars for <strong className="timer">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong></p>
             )}
             {message && <Notice tone={message.tone}>{message.text}</Notice>}
             <div className="actions">
                 <Button busy={online.isPending} disabled={busy} onClick={() => online.mutate(order.paymentMethod)}>
-                    {order.paymentMethod === "UPI" ? "Pay with UPI" : "Pay online"}
+                    {PAY_LABEL[order.paymentMethod] || "Pay online"}
                 </Button>
-                <Button variant="secondary" disabled={busy} onClick={() => online.mutate(other[0])}>{other[1]}</Button>
+                {order.paymentMethod !== "ONLINE" && (
+                    <Button variant="secondary" disabled={busy} onClick={() => online.mutate("ONLINE")}>Other ways to pay online</Button>
+                )}
                 {order.expiresAt && (
                     <Button variant="secondary" busy={cod.isPending} disabled={busy} onClick={() => cod.mutate()}>
-                        Cash on delivery{codFee ? `, ${money(codFee)} extra` : ""}
+                        Cash on delivery{codFee === undefined ? "" : `, ${money(order.onlineTotal + order.prepaidOffer + codFee)}`}
                     </Button>
                 )}
             </div>
@@ -191,7 +197,7 @@ function Cancel({ order }) {
         <>
             <button type="button" className="link link-bad" onClick={() => { cancel.reset(); setOpen(true); }}>Cancel order</button>
             <Dialog open={open} onClose={() => setOpen(false)} title="Cancel this order?">
-                <p>{order.status === "PAID" ? `We'll refund ${money(order.subtotal)} to the account you paid from.` : "You haven't paid, so there's nothing to refund."}</p>
+                <p>{order.status === "PAID" ? `We'll refund ${money(order.total)} to the account you paid from.` : "You haven't paid, so there's nothing to refund."}</p>
                 {cancel.error && <Notice tone="bad">{cancel.error.message}</Notice>}
                 <div className="actions">
                     <Button variant="danger" busy={cancel.isPending} onClick={() => cancel.mutate()}>Cancel order</Button>

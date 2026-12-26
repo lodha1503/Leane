@@ -1,4 +1,5 @@
 const Order = require("../models/Order");
+const Coupon = require("../models/Coupon");
 const Product = require("../models/Product");
 const { settleStock } = require("../services/orders");
 const { HttpError, isId } = require("../utils/http");
@@ -107,4 +108,35 @@ const updateOrderStatus = async (req, res) => {
     res.json({ success: true, order: await Order.findById(order._id) });
 };
 
-module.exports = { listProducts, createProduct, updateProduct, setVariant, listOrders, updateOrderStatus };
+const COUPON_FIELDS = [
+    "code", "type", "value", "maxDiscount", "minSubtotal", "maxUses", "perUserLimit", "firstOrderOnly", "expiresAt"
+];
+const listCoupons = async (req, res) => {
+    const coupons = await Coupon.aggregate([
+        { $sort: { createdAt: -1 } },
+        { $addFields: { used: { $size: "$uses" } } },
+        { $project: { uses: 0 } }
+    ]);
+    res.json({ success: true, coupons });
+};
+const createCoupon = async (req, res) => {
+    try {
+        const { uses, ...coupon } = (await Coupon.create(pick(req.body, COUPON_FIELDS))).toObject();
+        res.status(201).json({ success: true, coupon: { ...coupon, used: uses.length } });
+    } catch (err) {
+        if (err.code === 11000) throw new HttpError(409, "This code already exists");
+        throw err;
+    }
+};
+// PATCH /coupons/:id { isActive }. The terms of a coupon don't change once it is out.
+const setCouponActive = async (req, res) => {
+    const { isActive } = req.body || {};
+    if (typeof isActive !== "boolean") throw new HttpError(400, "isActive must be true or false");
+    const coupon = await Coupon.findByIdAndUpdate(
+        requireId(req.params.id, "Coupon"), { isActive }, { returnDocument: "after" }
+    );
+    if (!coupon) throw new HttpError(404, "Coupon not found");
+    res.json({ success: true, coupon });
+};
+
+module.exports = { listCoupons, createCoupon, setCouponActive, listProducts, createProduct, updateProduct, setVariant, listOrders, updateOrderStatus };

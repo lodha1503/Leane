@@ -7,6 +7,13 @@ if (isProd) {
     if (missing.length) throw new Error(`Missing required env vars in production: ${missing.join(", ")}`);
 }
 
+// A typo in a price must stop the server, not end up in someone's total.
+const amount = (name, fallback, max = Infinity) => {
+    const value = Number(process.env[name] || fallback);
+    if (!(value >= 0 && value <= max)) throw new Error(`${name} must be a number from 0${max < Infinity ? ` to ${max}` : ""}`);
+    return value;
+};
+
 module.exports = {
     NODE_ENV,
     isProd,
@@ -34,7 +41,10 @@ module.exports = {
     // How long an unpaid order holds its stock before it is auto-cancelled.
     PAYMENT_WINDOW_MINUTES: Number(process.env.PAYMENT_WINDOW_MINUTES) || 15,
     CURRENCY: "INR",
-    COD_FEE: Number(process.env.COD_FEE || 20), // rupees added to cash on delivery orders
+    COD_FEE: amount("COD_FEE", 20), // rupees added to cash on delivery orders
+    DELIVERY_FEE: amount("DELIVERY_FEE", 50), // rupees
+    FREE_DELIVERY_FROM: amount("FREE_DELIVERY_FROM", 500), // goods worth this much ship free
+    PREPAID_DISCOUNT_PERCENT: amount("PREPAID_DISCOUNT_PERCENT", 5, 90), // off for paying online
     RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET

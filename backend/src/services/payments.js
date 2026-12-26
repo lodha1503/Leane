@@ -1,5 +1,6 @@
 const Order = require("../models/Order");
 const razorpay = require("./razorpay");
+const methods = require("./methods");
 const { HttpError } = require("../utils/http");
 const { CURRENCY, COD_FEE } = require("../config");
 
@@ -15,7 +16,7 @@ async function start(order) {
     if (order.payment?.gatewayOrderId) return order;
 
     const gatewayOrder = await razorpay.createOrder({
-        amount: toPaise(order.subtotal),
+        amount: toPaise(order.onlineTotal),
         currency: CURRENCY,
         receipt: String(order._id)
     });
@@ -59,7 +60,7 @@ async function switchToCod(order) {
  */
 async function settle(order, paymentId) {
     let payment = await razorpay.getPayment(paymentId);
-    const amount = toPaise(order.subtotal);
+    const amount = toPaise(order.onlineTotal);
     if (
         payment.order_id !== order.payment?.gatewayOrderId ||
         payment.amount !== amount ||
@@ -93,7 +94,7 @@ async function settle(order, paymentId) {
                 $set: {
                     status: "PAID",
                     // Also stops the courier collecting cash if this was a COD order.
-                    paymentMethod: payment.method === "upi" ? "UPI" : "ONLINE",
+                    paymentMethod: methods.fromGateway(payment.method),
                     codFee: 0,
                     "payment.paymentId": paymentId,
                     "payment.paidAt": new Date()

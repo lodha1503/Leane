@@ -10,6 +10,7 @@ export default function AdminLayout() {
                 <nav className="tabs" aria-label="Admin">
                     <NavLink to="/admin" end>Orders</NavLink>
                     <NavLink to="/admin/products">Products and stock</NavLink>
+                    <NavLink to="/admin/coupons">Coupons</NavLink>
                 </nav>
             </div>
             <Outlet />

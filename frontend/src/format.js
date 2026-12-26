@@ -14,7 +14,10 @@ export const packLabel = (size) => (size === 1 ? "Single bar" : `Pack of ${size}
 export const orderNumber = (order) => order._id.slice(-8).toUpperCase();
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export const METHOD_LABEL = { UPI: "UPI", ONLINE: "Paid online", COD: "Cash on delivery" };
+export const METHOD_LABEL = {
+    UPI: "UPI", CARD: "Card", NETBANKING: "Netbanking", WALLET: "Wallet", EMI: "EMI", PAYLATER: "Pay later",
+    ONLINE: "Paid online", COD: "Cash on delivery"
+};
 
 export const isCod = (order) => order.paymentMethod === "COD";
 export const awaitsPayment = (order) => order.status === "PLACED" && !isCod(order);

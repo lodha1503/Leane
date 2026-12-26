@@ -4,7 +4,10 @@ Object.assign(process.env, {
     MONGO_URI: process.env.TEST_MONGO_URI || "mongodb://127.0.0.1:27017/leane_test",
     RAZORPAY_KEY_ID: "rzp_test_x",
     RAZORPAY_KEY_SECRET: "keysecret",
-    RAZORPAY_WEBHOOK_SECRET: "hooksecret"
+    RAZORPAY_WEBHOOK_SECRET: "hooksecret",
+    // Off by default; the pricing tests switch them on.
+    DELIVERY_FEE: "0",
+    PREPAID_DISCOUNT_PERCENT: "0"
 });
 const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
@@ -33,6 +36,7 @@ global.fetch = async (url, opts = {}) => {
     const ok = (data) => new Response(JSON.stringify(data), { status: 200 });
     const bad = (description) => new Response(JSON.stringify({ error: { description } }), { status: 400 });
     let m;
+    if (path === "/methods") return ok({ upi: true, card: true, netbanking: { X: "Bank" }, wallet: [], emi: false, cardless_emi: [], paylater: { lazypay: true } });
     if (path === "/orders") return ok((gw.orders[`order_${++gw.n}`] = { id: `order_${gw.n}`, ...body }));
     if ((m = path.match(/^\/orders\/(\w+)\/payments$/)))
         return ok({ items: Object.values(gw.payments).filter((p) => p.order_id === m[1]) });
@@ -416,6 +420,117 @@ test("switching to COD: only while open, and late online money is handled", asyn
     const extra = pay(b.gatewayOrderId, b.amount);
     assert.equal((await verify(b, extra)).status, 409);
     assert.deepEqual(gw.refunds, [extra.id]);
+});
+
+/* ---------- delivery, prepaid discount, coupons ---------- */
+const config = require("../src/config");
+const Coupon = require("../src/models/Coupon");
+const withFees = async (fn) => {
+    Object.assign(config, { DELIVERY_FEE: 50, FREE_DELIVERY_FROM: 500, PREPAID_DISCOUNT_PERCENT: 5 });
+    try { await fn(); } finally { Object.assign(config, { DELIVERY_FEE: 0, PREPAID_DISCOUNT_PERCENT: 0 }); }
+};
+let codes = 0;
+const newCoupon = (extra) => Coupon.create({ code: `TEST${++codes}`, type: "PERCENT", value: 10, ...extra });
+const usesOf = async (c) => (await Coupon.findById(c._id).select("+uses")).uses.length;
+
+test("quote, order and Razorpay agree on the total, also after switching to COD and back", () => withFees(async () => {
+    const u = await newUser();
+    const p = await newProduct(10, 100);
+    const c = await newCoupon();
+    await add(u, p, 2);
+    const { pricing } = await call(u.token, "GET", `/api/cart/total?coupon=${c.code.toLowerCase()}`);
+    // 200 goods - 20 coupon + 50 delivery, then - 9 (5% of 180) online or + 20 in cash
+    assert.deepEqual([pricing.onlineTotal, pricing.codTotal], [221, 250]);
+    const { order } = await checkout(u, { couponCode: c.code, paymentMethod: "CARD" });
+    assert.equal(order.total, 221);
+    const create = (paymentMethod) => call(u.token, "POST", "/api/payments/create", { orderId: order._id, paymentMethod });
+    const card = await create("CARD");
+    assert.equal(card.amount, 22100);
+    assert.deepEqual(card.config.display.blocks.card.instruments, [{ method: "card" }]);
+    assert.equal((await create("COD")).order.total, 250);
+    const payment = pay(card.razorpayOrderId, 22100);
+    payment.method = "card";
+    const paid = await verify({ u, gatewayOrderId: card.razorpayOrderId }, payment);
+    assert.deepEqual([paid.status, paid.order.total, paid.order.paymentMethod], [200, 221, "CARD"]);
+}));
+test("delivery is free from the threshold, judged before the coupon", () => withFees(async () => {
+    const u = await newUser();
+    const c = await newCoupon({ type: "FLAT", value: 100 });
+    await add(u, await newProduct(10, 250), 2);
+    const { pricing } = await call(u.token, "GET", `/api/cart/total?coupon=${c.code}`);
+    assert.deepEqual([pricing.deliveryFee, pricing.onlineTotal], [0, 380]);
+}));
+test("a huge coupon still leaves 1 rupee; a percentage can be capped", () => withFees(async () => {
+    const u = await newUser();
+    await add(u, await newProduct(10, 600));
+    const total = async (extra) =>
+        (await call(u.token, "GET", `/api/cart/total?coupon=${(await newCoupon(extra)).code}`)).pricing;
+    assert.equal((await total({ type: "FLAT", value: 9999 })).onlineTotal, 1);
+    assert.equal((await total({ value: 50, maxDiscount: 75 })).coupon.discount, 75);
+}));
+test("coupon rules give a reason and place no order", async () => {
+    const u = await newUser();
+    const p = await newProduct(10);
+    await add(u, p);
+    for (const [extra, reason] of [
+        [{ minSubtotal: 101 }, /at least/], [{ expiresAt: new Date(0) }, /expired/], [{ isActive: false }, /isn't valid/]
+    ]) {
+        const c = await newCoupon(extra);
+        assert.match((await call(u.token, "GET", `/api/cart/total?coupon=${c.code}`)).couponError, reason);
+        const r = await checkout(u, { couponCode: c.code });
+        assert.equal(r.status, 409);
+        assert.match(r.message, reason);
+    }
+    assert.equal((await checkout(u, { couponCode: { $ne: null } })).status, 400);
+    assert.equal(await stockOf(p), 10);
+    const first = await newCoupon({ firstOrderOnly: true, perUserLimit: 5 });
+    assert.equal((await checkout(u, { couponCode: first.code })).status, 201);
+    await add(u, p);
+    assert.match((await checkout(u, { couponCode: first.code })).message, /first order/);
+});
+test("parallel checkouts can't pass a coupon's limit; cancelling gives the use back", async () => {
+    const p = await newProduct(50);
+    const c = await newCoupon({ maxUses: 3 });
+    const buyers = await many(12, () => newUser());
+    await Promise.all(buyers.map((u) => add(u, p)));
+    const rs = await Promise.all(buyers.map((u) => checkout(u, { couponCode: c.code })));
+    const won = rs.findIndex((r) => r.status === 201);
+    assert.equal(rs.filter((r) => r.status === 201).length, 3);
+    assert.equal(await usesOf(c), 3);
+    assert.equal(await stockOf(p), 47);
+    const u = buyers[won];
+    await add(u, p);
+    assert.match((await checkout(u, { couponCode: c.code })).message, /fully used/);
+    await many(3, () => call(u.token, "POST", `/api/orders/${rs[won].order._id}/cancel`));
+    assert.equal(await usesOf(c), 2);
+    assert.equal((await checkout(u, { couponCode: c.code })).status, 201);
+});
+test("a double-clicked checkout with a coupon makes one order", async () => {
+    const p = await newProduct(50);
+    for (let i = 0; i < 10; i++) {
+        const u = await newUser();
+        const c = await newCoupon();
+        await add(u, p);
+        const rs = await many(4, () => checkout(u, { couponCode: c.code, idempotencyKey: "same" }));
+        assert.deepEqual([...new Set(rs.map((r) => r.order?._id))].length, 1, JSON.stringify(rs.map((r) => r.message)));
+        assert.equal(await usesOf(c), 1);
+    }
+});
+test("only payment methods the Razorpay account has are offered", async () => {
+    const { methods } = await call(null, "GET", "/api/payments/methods");
+    assert.deepEqual(methods, ["UPI", "CARD", "NETBANKING", "PAYLATER", "ONLINE", "COD"]);
+});
+test("coupons in the admin", async () => {
+    const admin = await newUser("admin");
+    const send = (method, path, body, who = admin) => call(who.token, method, `/api/admin/coupons${path}`, body);
+    assert.equal((await send("GET", "", undefined, await newUser())).status, 403);
+    const made = await send("POST", "", { code: "hello10", type: "PERCENT", value: 10 });
+    assert.deepEqual([made.status, made.coupon.code, made.coupon.used], [201, "HELLO10", 0]);
+    assert.equal((await send("POST", "", { code: "HELLO10", type: "FLAT", value: 1 })).status, 409);
+    assert.equal((await send("POST", "", { code: "TOOMUCH", type: "PERCENT", value: 101 })).status, 400);
+    assert.equal((await send("PATCH", `/${made.coupon._id}`, { isActive: false })).coupon.isActive, false);
+    const listed = (await send("GET", "")).coupons.find((c) => c.code === "HELLO10");
+    assert.deepEqual([listed.used, listed.uses], [0, undefined]);
 });
 
 /* ---------- admin ---------- */

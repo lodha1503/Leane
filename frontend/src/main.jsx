@@ -24,6 +24,7 @@ import Account from "./pages/Account";
 // Customers never need to download the admin code.
 const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
 const AdminOrders = lazy(() => import("./pages/admin/AdminOrders"));
+const AdminCoupons = lazy(() => import("./pages/admin/AdminCoupons"));
 const AdminProducts = lazy(() => import("./pages/admin/AdminProducts"));
 
 const queryClient = new QueryClient({
@@ -70,7 +71,8 @@ const router = createBrowserRouter([
                             element: <Suspense fallback={<Loading />}><AdminLayout /></Suspense>,
                             children: [
                                 { index: true, element: <AdminOrders /> },
-                                { path: "products", element: <AdminProducts /> }
+                                { path: "products", element: <AdminProducts /> },
+                                { path: "coupons", element: <AdminCoupons /> }
                             ]
                         }]
                     }

@@ -1,12 +1,16 @@
 const Order = require("../models/Order");
 const payments = require("../services/payments");
+const methods = require("../services/methods");
 const razorpay = require("../services/razorpay");
 const { findOwnOrder, parsePaymentMethod } = require("./orderController");
 const { HttpError } = require("../utils/http");
 const { RAZORPAY_KEY_ID, CURRENCY } = require("../config");
 
+// GET /api/payments/methods
+const listMethods = async (req, res) => res.json({ success: true, methods: await methods.available() });
+
 // POST /api/payments/create { orderId, paymentMethod?, shippingAddress? }
-// UPI / ONLINE: returns what the frontend passes to Razorpay Checkout. Safe to retry.
+// Online methods: returns what the frontend passes to Razorpay Checkout. Safe to retry.
 // COD: confirms the order as cash on delivery (e.g. after an online payment failed).
 // paymentMethod defaults to the one chosen at checkout.
 const createPayment = async (req, res) => {
@@ -43,12 +47,12 @@ const createPayment = async (req, res) => {
         paymentMethod: method,
         keyId: RAZORPAY_KEY_ID,
         razorpayOrderId: order.payment.gatewayOrderId,
-        amount: payments.toPaise(order.subtotal), // in paise
+        amount: payments.toPaise(order.onlineTotal), // in paise
         currency: CURRENCY,
         orderId: order._id,
         expiresAt: order.expiresAt,
-        // Pass on as `config` to show only UPI (Google Pay, PhonePe, QR on desktop).
-        ...(method === "UPI" ? { config: razorpay.UPI_ONLY } : {})
+        // Passed on to Razorpay Checkout, to show only the chosen method.
+        config: methods.checkoutConfig(method)
     });
 };
 
@@ -103,4 +107,4 @@ const webhook = async (req, res) => {
     return res.status(200).json({ success: true });
 };
 
-module.exports = { createPayment, verifyPayment, webhook };
+module.exports = { listMethods, createPayment, verifyPayment, webhook };

@@ -1,6 +1,8 @@
 const Order = require("../models/Order");
 const { checkout, cancel } = require("../services/orders");
 const { processRefunds } = require("../services/payments");
+const { ALL: PAYMENT_METHODS } = require("../services/methods");
+const coupons = require("../services/coupons");
 const { HttpError, isId } = require("../utils/http");
 
 // Someone else's order looks the same as one that doesn't exist.
@@ -12,8 +14,8 @@ const findOwnOrder = async (req, id) => {
 
 const parsePaymentMethod = (value) => {
     if (value === undefined) return undefined;
-    if (!["UPI", "ONLINE", "COD"].includes(value)) {
-        throw new HttpError(400, "paymentMethod must be UPI, ONLINE or COD");
+    if (!PAYMENT_METHODS.includes(value)) {
+        throw new HttpError(400, `paymentMethod must be one of ${PAYMENT_METHODS.join(", ")}`);
     }
     return value;
 };
@@ -34,7 +36,8 @@ const placeOrder = async (req, res) => {
     const { order, idempotent } = await checkout(req.user.id, {
         idempotencyKey,
         shippingAddress: body.shippingAddress,
-        paymentMethod
+        paymentMethod,
+        couponCode: coupons.normalize(body.couponCode)
     });
     return res.status(idempotent ? 200 : 201).json({
         success: true,

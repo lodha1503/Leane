@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
+import { PriceLines } from "../../components/PriceLines";
 import { Address } from "../Order";
 import { Button, Dialog, Empty, ErrorState, Loading, Notice, Status, useToast } from "../../components/ui";
 import { METHOD_LABEL, awaitsPayment, dateTime, isCod, money, orderNumber, packLabel, plural } from "../../format";
@@ -82,7 +83,7 @@ export default function AdminOrders() {
                             {open.items.map((i) => <li key={`${i.product}${i.packSize}`}><span>{i.quantity} × {i.name}<span className="muted">{packLabel(i.packSize)}</span></span><span>{money(i.price * i.quantity)}</span></li>)}
                         </ul>
                         <dl className="facts">
-                            {open.codFee > 0 && <div><dt>Cash on delivery fee</dt><dd>{money(open.codFee)}</dd></div>}
+                            <PriceLines price={open} cod={isCod(open)} />
                             <div><dt>Total</dt><dd>{money(open.total)}</dd></div>
                             {open.payment?.paymentId && <div><dt>Razorpay payment</dt><dd>{open.payment.paymentId}</dd></div>}
                             {open.payment?.lastError && <div><dt>Last payment error</dt><dd>{open.payment.lastError}</dd></div>}

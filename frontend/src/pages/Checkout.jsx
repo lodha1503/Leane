@@ -3,9 +3,11 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { CouponField } from "../components/CouponField";
+import { PriceLines } from "../components/PriceLines";
 import { PaymentMethods } from "../components/PaymentMethods";
 import { Button, ErrorState, Field, Loading, Notice } from "../components/ui";
-import { useCart, useOrders, useStoreOrder, useTitle } from "../hooks";
+import { useCart, useCouponQuote, useOrders, usePaymentMethods, useStoreOrder, useTitle } from "../hooks";
 import { money, packLabel } from "../format";
 
 const STATES = [
@@ -35,19 +37,21 @@ export default function Checkout() {
     useTitle("Checkout");
     const cart = useCart();
     const orders = useOrders();
+    const methods = usePaymentMethods();
     const { user } = useAuth();
-    if (cart.isPending || orders.isPending || !user) return <Loading />;
+    if (cart.isPending || methods.isPending || orders.isPending || !user) return <Loading />;
     if (cart.error) return <ErrorState error={cart.error} onRetry={cart.refetch} />;
+    if (methods.error) return <ErrorState error={methods.error} onRetry={methods.refetch} />;
     // Start from the last address used. Without it (or if orders failed) the form is empty.
     const last = orders.data?.find((o) => o.shippingAddress)?.shippingAddress;
     const address = Object.fromEntries(FIELDS.map((f) => [f, last?.[f] || (f === "phone" ? user.phone : "")]));
-    return <CheckoutForm cart={cart.data} initialAddress={address} />;
+    return <CheckoutForm cart={cart.data} methods={methods.data} initialAddress={address} />;
 }
 
 // crypto.randomUUID only exists on https and localhost.
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-function CheckoutForm({ cart, initialAddress }) {
+function CheckoutForm({ cart, methods, initialAddress }) {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const storeOrder = useStoreOrder();
@@ -55,13 +59,16 @@ function CheckoutForm({ cart, initialAddress }) {
     // One key per visit: a double click, or a retry after a lost reply, can't order twice.
     const [idempotencyKey] = useState(newKey);
     const [address, setAddress] = useState(initialAddress);
-    const [method, setMethod] = useState("UPI");
+    const [method, setMethod] = useState(methods[0]);
+    const [couponCode, setCouponCode] = useState(null);
+    const quote = useCouponQuote(couponCode);
     const [errors, setErrors] = useState({});
 
     const place = useMutation({
         mutationFn: () => api.post("/orders/checkout", {
             idempotencyKey,
             paymentMethod: method,
+            ...(couponCode ? { couponCode } : {}),
             shippingAddress: Object.fromEntries(FIELDS.map((f) => [f, address[f].trim()]).filter(([, v]) => v))
         }),
         onSuccess: ({ order }) => {
@@ -94,7 +101,9 @@ function CheckoutForm({ cart, initialAddress }) {
         ...(props.digits ? { inputMode: "numeric" } : { maxLength: props.max })
     });
 
-    const fee = method === "COD" ? cart.codFee : 0;
+    const cod = method === "COD";
+    const pricing = (couponCode && quote.data?.pricing) || cart.pricing;
+    const total = cod ? pricing.codTotal : pricing.onlineTotal;
     return (
         <>
             <h1>Checkout</h1>
@@ -113,7 +122,7 @@ function CheckoutForm({ cart, initialAddress }) {
                             {[...new Set([...STATES, ...(address.state ? [address.state] : [])])].map((s) => <option key={s}>{s}</option>)}
                         </Field>
                     </fieldset>
-                    <PaymentMethods value={method} onChange={setMethod} codFee={cart.codFee} />
+                    <PaymentMethods available={methods} value={method} onChange={setMethod} pricing={pricing} />
                 </div>
                 <aside className="summary">
                     <h2>Your order</h2>
@@ -128,14 +137,14 @@ function CheckoutForm({ cart, initialAddress }) {
                             );
                         })}
                     </ul>
+                    <CouponField code={couponCode} onChange={setCouponCode} error={quote.data?.couponError || quote.error?.message} />
                     <dl>
-                        <div><dt>Subtotal</dt><dd>{money(cart.subtotal)}</dd></div>
-                        {fee > 0 && <div><dt>Cash on delivery fee</dt><dd>{money(fee)}</dd></div>}
-                        <div className="total"><dt>Total</dt><dd>{money(cart.subtotal + fee)}</dd></div>
+                        <PriceLines price={pricing} cod={cod} />
+                        <div className="total"><dt>Total</dt><dd>{money(total)}</dd></div>
                     </dl>
                     {place.error && <Notice tone="bad">{place.error.message}</Notice>}
-                    <Button type="submit" busy={place.isPending}>{method === "COD" ? "Place order" : `Pay ${money(cart.subtotal)}`}</Button>
-                    {method !== "COD" && <p className="muted">We hold your bars while you pay.</p>}
+                    <Button type="submit" busy={place.isPending} disabled={!!couponCode && quote.isPending}>{cod ? "Place order" : `Pay ${money(total)}`}</Button>
+                    {!cod && <p className="muted">We hold your bars while you pay.</p>}
                 </aside>
             </form>
         </>
