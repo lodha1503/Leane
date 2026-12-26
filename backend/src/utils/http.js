@@ -1,3 +1,4 @@
+const config = require("../config");
 const mongoose = require("mongoose");
 
 // An error whose message is safe to show to the client.
@@ -28,4 +29,7 @@ const errorHandler = (err, req, res, next) => {
     return res.status(500).json({ success: false, message: "Something went wrong, please try again." });
 };
 
-module.exports = { HttpError, isId, errorHandler };
+// The visitor's address, for limits per person.
+const clientIp = (req) => (config.CLIENT_IP_HEADER && req.get(config.CLIENT_IP_HEADER)) || req.ip;
+
+module.exports = { clientIp, HttpError, isId, errorHandler };

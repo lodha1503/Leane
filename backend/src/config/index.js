@@ -28,6 +28,10 @@ module.exports = {
     // Number of reverse proxies in front of the app (needed for correct client IPs).
     TRUST_PROXY: Number(process.env.TRUST_PROXY) || 0,
 
+    // A header in which the host puts the visitor's address, used instead of TRUST_PROXY.
+    // Render's number of proxies varies, but all its traffic passes Cloudflare, which sets this one.
+    CLIENT_IP_HEADER: process.env.CLIENT_IP_HEADER || (process.env.RENDER ? "cf-connecting-ip" : ""),
+
     OTP_TTL_SECONDS: 300,
     OTP_MAX_TRIES: 5,            // wrong guesses allowed per OTP
     OTP_SEND_WINDOW_SECONDS: 600,

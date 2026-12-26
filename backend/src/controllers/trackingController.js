@@ -2,7 +2,7 @@ const Order = require("../models/Order");
 const otpStore = require("../utils/otpStore");
 const { findOwnOrder } = require("./orderController");
 const { track } = require("../services/tracking");
-const { HttpError } = require("../utils/http");
+const { HttpError, clientIp } = require("../utils/http");
 
 const WINDOW_SECONDS = 600;
 const MAX_TRIES = 30;
@@ -19,7 +19,7 @@ const trackByNumber = async (req, res) => {
     const id = typeof number === "string" ? number.trim().replace(/^#/, "").toLowerCase() : "";
     if (!/^[a-f\d]{8}$/.test(id)) throw new HttpError(400, "The order number has 8 letters and digits");
     if (typeof phone !== "string" || !/^\d{10}$/.test(phone)) throw new HttpError(400, "Enter the 10-digit mobile number of the order");
-    if ((await otpStore.incr(`track:${req.ip}`, WINDOW_SECONDS)) > MAX_TRIES) {
+    if ((await otpStore.incr(`track:${clientIp(req)}`, WINDOW_SECONDS)) > MAX_TRIES) {
         throw new HttpError(429, "Too many tries, please wait a few minutes");
     }
     const orders = await Order.find({ "shippingAddress.phone": phone, status: { $ne: "PENDING" } });

@@ -197,7 +197,7 @@ The API reads `backend/.env`. For local development the example file works as it
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SID` | Send login codes by SMS | Production |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | UPI, cards and refunds | For online payment |
 | `REDIS_URL` | Shares login codes and limits between servers | Recommended when live |
-| `TRUST_PROXY` | Number of proxies in front of the API | Behind a proxy |
+| `TRUST_PROXY` | Number of proxies in front of the API. Not needed on Render | Behind a proxy |
 | `PORT`, `PAYMENT_WINDOW_MINUTES`, `COD_FEE` | Default to 5050, 15 and 20 | Optional |
 | `DELIVERY_FEE`, `FREE_DELIVERY_FROM`, `PREPAID_DISCOUNT_PERCENT` | Default to ₹50, ₹500 and 5 | Optional |
 

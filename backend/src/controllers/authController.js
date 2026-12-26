@@ -12,6 +12,7 @@ const {
   OTP_MAX_SENDS_PER_IP,
   isProd,
 } = require("../config");
+const { clientIp } = require("../utils/http");
 
 const isPhone = (v) => typeof v === "string" && /^\d{10}$/.test(v);
 
@@ -27,7 +28,7 @@ const sendOTP = async (req, res) => {
 
     const window = OTP_SEND_WINDOW_SECONDS;
     if (
-      (await otpStore.incr(`otp:sends:ip:${req.ip}`, window)) > OTP_MAX_SENDS_PER_IP ||
+      (await otpStore.incr(`otp:sends:ip:${clientIp(req)}`, window)) > OTP_MAX_SENDS_PER_IP ||
       (await otpStore.incr(`otp:sends:${phone}`, window)) > OTP_MAX_SENDS_PER_PHONE
     ) {
       return res.status(429).json({

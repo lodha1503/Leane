@@ -123,6 +123,16 @@ test("sales count what was sold, per day, against the period before", async () =
     assert.deepEqual([s.products[0].bars, s.products[0].sales], [6, 600]);
     assert.equal((await call(admin, "GET", "/api/admin/sales?days=5000")).status, 400);
 });
+test("limits count each visitor by the host's header when there is one", async () => {
+    const config = require("../src/config");
+    const { clientIp } = require("../src/utils/http");
+    const req = { ip: "10.0.0.1", get: (name) => ({ "cf-connecting-ip": "49.1.2.3" })[name] };
+    assert.equal(clientIp(req), "10.0.0.1"); // not trusted unless set
+    config.CLIENT_IP_HEADER = "cf-connecting-ip";
+    assert.equal(clientIp(req), "49.1.2.3");
+    assert.equal(clientIp({ ip: "10.0.0.1", get: () => undefined }), "10.0.0.1");
+    config.CLIENT_IP_HEADER = "";
+});
 test("best sellers follow real sales", async () => {
     const { clearCache } = require("../src/services/bestSellers");
     const u = await newUser();
