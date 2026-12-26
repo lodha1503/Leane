@@ -2,8 +2,12 @@ const Cart = require("../models/Cart");
 const Order = require("../models/Order");
 const { reserve, releaseAll, consumeAll } = require("./stock");
 const { addLine, claimLines } = require("./cart");
+const coupons = require("./coupons");
+const { price, codTotal } = require("./pricing");
 const { HttpError } = require("../utils/http");
-const { PAYMENT_WINDOW_MINUTES, COD_FEE } = require("../config");
+const methods = require("./methods");
+const config = require("../config");
+const { PAYMENT_WINDOW_MINUTES } = config;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -14,12 +18,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  *
  *   1. write a PENDING order first, so there is always a record of what we may hold
  *   2. reserve stock item by item (atomic, never goes below zero)
- *   3. claim the cart lines (only one of several parallel checkouts can)
- *   4. PENDING -> PLACED
+ *   3. take a use of the coupon, if there is one
+ *   4. claim the cart lines (only one of several parallel checkouts can)
+ *   5. PENDING -> PLACED
  *
  * A failure undoes the earlier steps; after a crash the sweeper does it instead.
  */
-async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod }) {
+async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod, couponCode }) {
     if (idempotencyKey) {
         const existing = await findByKey(userId, idempotencyKey);
         if (existing) return { order: existing, idempotent: true };
@@ -34,15 +39,28 @@ async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod
     }
 
     const items = snapshot(cart);
+    let early;
+    if (couponCode) {
+        try {
+            early = await coupons.check(userId, couponCode, total(items));
+        } catch (err) {
+            // "Already used" may mean by a parallel request with the same key.
+            const existing = idempotencyKey && (await findByKey(userId, idempotencyKey));
+            if (existing) return { order: existing, idempotent: true };
+            throw err;
+        }
+    }
+    const codFee = paymentMethod === "COD" ? config.COD_FEE : 0;
+    if (paymentMethod === "COD") methods.requireCod(codTotal(price(total(items), early), codFee));
     let order;
     try {
         order = await Order.create({
             user: userId,
             items,
-            subtotal: total(items),
+            ...price(total(items), early),
             shippingAddress,
             paymentMethod,
-            codFee: paymentMethod === "COD" ? COD_FEE : 0,
+            codFee,
             status: "PENDING",
             stockState: "HELD",
             ...(idempotencyKey ? { idempotencyKey } : {})
@@ -68,6 +86,10 @@ async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod
             item.price = product.variants.find((v) => v.packSize === item.packSize).price;
         }
 
+        // Again, because prices may have changed since the cart was read.
+        const coupon = couponCode && (await coupons.check(userId, couponCode, total(items)));
+        if (coupon) await coupons.claim(coupon, order._id, userId);
+
         claimed = await claimLines(userId, cart.items);
         if (!claimed) throw new HttpError(409, "Your cart changed during checkout, please try again.");
 
@@ -76,7 +98,7 @@ async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod
             {
                 status: "PLACED",
                 items,
-                subtotal: total(items),
+                ...price(total(items), coupon),
                 // Cash on delivery has nothing to wait for.
                 ...(paymentMethod === "COD"
                     ? {}
@@ -138,6 +160,7 @@ async function discardPending(order) {
     const current = await Order.findById(order._id);
     if (current && current.status !== "CANCELLED") return false;
     await releaseAll(order);
+    await coupons.release(order);
     await Order.deleteOne({ _id: order._id, status: "CANCELLED" });
     return true;
 }
@@ -156,7 +179,7 @@ async function cancel(order, from) {
             "payment.paymentId": paymentId ?? null
         },
         {
-            $set: { status: "CANCELLED" },
+            $set: { status: "CANCELLED", cancelledAt: new Date() },
             ...(paymentId ? { $push: { refunds: { paymentId, reason: "Order cancelled" } } } : {})
         },
         { returnDocument: "after" }
@@ -169,6 +192,7 @@ async function cancel(order, from) {
 async function settleStock(order) {
     const cancelled = order.status === "CANCELLED";
     await (cancelled ? releaseAll(order) : consumeAll(order));
+    if (cancelled) await coupons.release(order);
     await Order.updateOne(
         { _id: order._id, stockState: "HELD" },
         { stockState: cancelled ? "RELEASED" : "CONSUMED" }

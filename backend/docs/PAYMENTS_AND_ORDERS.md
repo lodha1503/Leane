@@ -20,12 +20,33 @@ Send `paymentMethod` to `/api/orders/checkout` (default `ONLINE`):
 | Value | Meaning |
 |---|---|
 | `UPI` | Google Pay, PhonePe and other UPI apps, through Razorpay. QR code on desktop. |
+| `CARD`, `NETBANKING`, `WALLET`, `EMI`, `PAYLATER` | Just that method, through Razorpay. |
 | `ONLINE` | Everything enabled in your Razorpay account (UPI, cards, netbanking, ...). |
 | `COD` | Cash on delivery. Needs `shippingAddress`; confirmed at once, no payment call needed. |
 
-COD orders cost ₹20 extra (`COD_FEE` in `.env`). Orders return `subtotal`, `codFee` and `total`; the
-courier collects `total`. `/api/cart/total` also returns `codFee`, to show before checkout. The fee is
-dropped if the order is paid online after all.
+`GET /api/payments/methods` lists the ones switched on in your Razorpay account (cached for 10 minutes);
+the shop offers only those. Switch on EMI and others in the Razorpay dashboard.
+
+## What the customer pays
+
+| Part | Setting in `.env` | Default |
+|---|---|---|
+| Delivery, free from an order value (goods before any coupon) | `DELIVERY_FEE`, `FREE_DELIVERY_FROM` | ₹50, free from ₹500 |
+| Percent off for paying online (goods after the coupon) | `PREPAID_DISCOUNT_PERCENT` | 5 |
+| Extra for cash on delivery | `COD_FEE` | ₹20 |
+
+Once settings are saved in the admin, they replace the values in `.env`. The admin can also switch cash
+on delivery off or limit it to an order value.
+
+Orders store each part and return `total`, what the customer pays; for COD the courier collects it.
+Switching to COD drops the online discount and adds the COD fee. If the order is paid online after all,
+it goes back to `onlineTotal`. `/api/cart/total` returns the same parts in `pricing`, before checkout.
+
+**Coupons** are made in the admin: percent or flat, with an optional cap, smallest order, expiry, total
+uses, uses per customer and first order only. Try one with `/api/cart/total?coupon=CODE` (`couponError`
+says why it doesn't work) and use it by sending `couponCode` to `/api/orders/checkout`. Limits are checked
+in the same write that takes a use, so parallel checkouts can't pass them. Cancelling an order gives the
+use back. Discounts always leave at least ₹1 to pay.
 
 The customer can change their mind while the order is unpaid: send `paymentMethod` to
 `/api/payments/create`. With `COD` that confirms the order as cash on delivery.
@@ -35,7 +56,7 @@ The customer can change their mind while the order is unpaid: send `paymentMetho
 1. `POST /api/orders/checkout` `{ idempotencyKey, shippingAddress, paymentMethod }` reserves the stock and
    returns a `PLACED` order. It must be paid within `PAYMENT_WINDOW_MINUTES` (15).
 2. `POST /api/payments/create` `{ orderId }` returns `keyId`, `razorpayOrderId`, `amount` (paise),
-   `currency` and, for UPI, `config`. `shippingAddress` can also be sent here; without one, payment is refused.
+   `currency` and `config` (not for `ONLINE`). `shippingAddress` can also be sent here; without one, payment is refused.
 3. The frontend opens Razorpay Checkout:
 
    ```js
@@ -57,8 +78,8 @@ sweeper asks Razorpay before it lets the order expire.
 
 `PLACED -> PAID -> SHIPPED -> DELIVERED`, or `CANCELLED` (by the user before shipping, or
 automatically when an online order stays unpaid).
-COD: `PLACED -> SHIPPED -> DELIVERED` (cash collected) or `RETURNED` (refused; add the stock back
-yourself if the goods are fine). Cancelling a paid order restocks it and refunds it in full.
+COD: `PLACED -> SHIPPED -> DELIVERED` (cash collected) or `RETURNED` (refused; send `restock: true`
+if the goods are fine). Cancelling a paid order restocks it and refunds it in full.
 
 ## New endpoints
 
@@ -66,13 +87,26 @@ yourself if the goods are fine). Cancelling a paid order restocks it and refunds
 |---|---|---|
 | GET | `/api/orders/:id` | owner |
 | POST | `/api/orders/:id/cancel` | owner |
+| GET | `/api/orders/:id/tracking` | owner |
+| POST | `/api/track` `{ number, phone }` | anyone who knows both |
+| POST, DELETE | `/api/admin/orders/:id/updates[/:updateId]` `{ type, place?, note? }` | admin |
+| GET | `/api/payments/methods` | anyone |
 | POST | `/api/payments/create`, `/api/payments/verify` | owner |
 | POST | `/api/payments/webhook` | Razorpay (signed) |
 | GET, POST | `/api/admin/products` | admin |
 | PATCH | `/api/admin/products/:id` | admin |
 | PATCH | `/api/admin/products/:id/variants/:packSize` `{ price?, stockChange? }` | admin |
-| GET | `/api/admin/orders?status=PAID&page=1` | admin |
-| PATCH | `/api/admin/orders/:id/status` `{ status }` | admin |
+| GET, POST | `/api/admin/coupons` | admin |
+| PATCH | `/api/admin/coupons/:id` `{ isActive }` | admin |
+| GET | `/api/admin/orders?status=PAID&page=1`, also `view=TO_SHIP\|COD_DUE\|UNPAID\|REFUNDS\|REFUND_ISSUES`, `q`, `from`, `to` | admin |
+| GET | `/api/admin/orders/export` (same filters, CSV) | admin |
+| GET, PATCH | `/api/admin/orders/:id` `{ courier?, trackingNumber?, adminNote? }` | admin |
+| PATCH | `/api/admin/orders/:id/status` `{ status, courier?, trackingNumber?, restock? }` | admin |
+| POST | `/api/admin/orders/:id/cancel`, `/api/admin/orders/:id/refunds/retry` | admin |
+| GET | `/api/admin/todo`, `/api/admin/sales?days=7\|30\|90` | admin |
+| GET, PATCH | `/api/admin/settings` | admin |
+| GET | `/api/admin/customers?q=&sort=spent&role=admin&page=1` | admin |
+| GET, PATCH | `/api/admin/customers/:id` `{ role?, isBlocked? }` | admin |
 
 ## How it stays correct
 

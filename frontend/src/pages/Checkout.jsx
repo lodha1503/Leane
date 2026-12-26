@@ -3,10 +3,13 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { PaymentMethods } from "../components/PaymentMethods";
-import { Button, ErrorState, Field, Loading, Notice } from "../components/ui";
-import { useCart, useOrders, useStoreOrder, useTitle } from "../hooks";
+import { CouponField } from "../components/CouponField";
+import { PriceLines } from "../components/PriceLines";
+import { PaymentButtons } from "../components/PaymentButtons";
+import { ErrorState, Field, Loading, Notice } from "../components/ui";
+import { useCart, useCouponQuote, useOrders, usePaymentMethods, useStoreOrder, useTitle } from "../hooks";
 import { money, packLabel } from "../format";
+import { pay } from "../razorpay";
 
 const STATES = [
     "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh", "Chhattisgarh",
@@ -35,19 +38,21 @@ export default function Checkout() {
     useTitle("Checkout");
     const cart = useCart();
     const orders = useOrders();
+    const methods = usePaymentMethods();
     const { user } = useAuth();
-    if (cart.isPending || orders.isPending || !user) return <Loading />;
+    if (cart.isPending || methods.isPending || orders.isPending || !user) return <Loading />;
     if (cart.error) return <ErrorState error={cart.error} onRetry={cart.refetch} />;
+    if (methods.error) return <ErrorState error={methods.error} onRetry={methods.refetch} />;
     // Start from the last address used. Without it (or if orders failed) the form is empty.
     const last = orders.data?.find((o) => o.shippingAddress)?.shippingAddress;
     const address = Object.fromEntries(FIELDS.map((f) => [f, last?.[f] || (f === "phone" ? user.phone : "")]));
-    return <CheckoutForm cart={cart.data} initialAddress={address} />;
+    return <CheckoutForm cart={cart.data} methods={methods.data} initialAddress={address} />;
 }
 
 // crypto.randomUUID only exists on https and localhost.
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-function CheckoutForm({ cart, initialAddress }) {
+function CheckoutForm({ cart: liveCart, methods, initialAddress }) {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const storeOrder = useStoreOrder();
@@ -55,34 +60,46 @@ function CheckoutForm({ cart, initialAddress }) {
     // One key per visit: a double click, or a retry after a lost reply, can't order twice.
     const [idempotencyKey] = useState(newKey);
     const [address, setAddress] = useState(initialAddress);
-    const [method, setMethod] = useState("UPI");
+    const [couponCode, setCouponCode] = useState(null);
+    const quote = useCouponQuote(couponCode);
     const [errors, setErrors] = useState({});
 
+    // The order empties the cart, so keep showing what is being paid for.
+    const [frozen, setFrozen] = useState(null);
+    const { cart, pricing } = frozen || { cart: liveCart, pricing: (couponCode && quote.data?.pricing) || liveCart.pricing };
+    const online = methods.includes("ONLINE");
+    const cod = methods.includes("COD") && pricing.codAllowed;
+
     const place = useMutation({
-        mutationFn: () => api.post("/orders/checkout", {
-            idempotencyKey,
-            paymentMethod: method,
-            shippingAddress: Object.fromEntries(FIELDS.map((f) => [f, address[f].trim()]).filter(([, v]) => v))
-        }),
-        onSuccess: ({ order }) => {
+        mutationFn: async (paymentMethod) => {
+            const { order } = await api.post("/orders/checkout", {
+                idempotencyKey,
+                paymentMethod,
+                ...(couponCode ? { couponCode } : {}),
+                shippingAddress: Object.fromEntries(FIELDS.map((f) => [f, address[f].trim()]).filter(([, v]) => v))
+            });
             storeOrder(order);
-            // The order page takes the payment, so paying now and paying later are the same thing.
-            navigate(`/orders/${order._id}`, { replace: true, state: { justPlaced: true } });
+            // From here on the order exists, so whatever happens to the payment, it leads there.
+            return { order, result: paymentMethod === "COD" ? null : await pay(order) };
+        },
+        onMutate: () => setFrozen({ cart, pricing }),
+        onSuccess: ({ order, result }) => {
+            if (result?.order) storeOrder(result.order);
+            navigate(`/orders/${order._id}`, { replace: true, state: { justPlaced: true, message: result?.message } });
             queryClient.invalidateQueries({ queryKey: ["cart"] });
         },
-        onError: () => queryClient.invalidateQueries({ queryKey: ["cart"] })
+        onError: () => { setFrozen(null); queryClient.invalidateQueries({ queryKey: ["cart"] }); }
     });
 
     const items = cart.cart?.items || [];
     if (!place.isPending && !place.isSuccess && (!items.length || cart.issues.length)) return <Navigate to="/cart" replace />;
 
-    const submit = (e) => {
-        e.preventDefault();
+    const submit = (paymentMethod) => {
         const found = validate(address);
         setErrors(found);
         const first = FIELDS.find((f) => found[f]);
         if (first) form.current.elements[first].focus();
-        else if (!place.isPending) place.mutate();
+        else if (!place.isPending) place.mutate(paymentMethod);
     };
     const field = (name, label, props = {}) => ({
         label, name, value: address[name], error: errors[name],
@@ -94,11 +111,10 @@ function CheckoutForm({ cart, initialAddress }) {
         ...(props.digits ? { inputMode: "numeric" } : { maxLength: props.max })
     });
 
-    const fee = method === "COD" ? cart.codFee : 0;
     return (
         <>
             <h1>Checkout</h1>
-            <form ref={form} onSubmit={submit} noValidate className="split">
+            <form ref={form} onSubmit={(e) => { e.preventDefault(); submit(online ? "ONLINE" : "COD"); }} noValidate className="split">
                 <div className="stack-lg">
                     <fieldset className="address">
                         <legend>Delivery address</legend>
@@ -113,7 +129,6 @@ function CheckoutForm({ cart, initialAddress }) {
                             {[...new Set([...STATES, ...(address.state ? [address.state] : [])])].map((s) => <option key={s}>{s}</option>)}
                         </Field>
                     </fieldset>
-                    <PaymentMethods value={method} onChange={setMethod} codFee={cart.codFee} />
                 </div>
                 <aside className="summary">
                     <h2>Your order</h2>
@@ -128,14 +143,15 @@ function CheckoutForm({ cart, initialAddress }) {
                             );
                         })}
                     </ul>
+                    <CouponField code={couponCode} onChange={setCouponCode} error={quote.data?.couponError || quote.error?.message} />
                     <dl>
-                        <div><dt>Subtotal</dt><dd>{money(cart.subtotal)}</dd></div>
-                        {fee > 0 && <div><dt>Cash on delivery fee</dt><dd>{money(fee)}</dd></div>}
-                        <div className="total"><dt>Total</dt><dd>{money(cart.subtotal + fee)}</dd></div>
+                        <PriceLines price={pricing} cod={!online} />
+                        <div className="total"><dt>Total</dt><dd>{money(online ? pricing.onlineTotal : pricing.codTotal)}</dd></div>
                     </dl>
+                    {!online && !cod && <Notice tone="bad">No payment method is available right now. Please try again later.</Notice>}
                     {place.error && <Notice tone="bad">{place.error.message}</Notice>}
-                    <Button type="submit" busy={place.isPending}>{method === "COD" ? "Place order" : `Pay ${money(cart.subtotal)}`}</Button>
-                    {method !== "COD" && <p className="muted">We hold your bars while you pay.</p>}
+                    <PaymentButtons online={online} cod={cod} pricing={pricing} busy={place.isPending && place.variables}
+                        disabled={place.isPending || (!!couponCode && quote.isPending)} onCod={() => submit("COD")} />
                 </aside>
             </form>
         </>

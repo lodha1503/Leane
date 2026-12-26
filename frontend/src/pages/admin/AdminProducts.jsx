@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
 import { ProductArt } from "../../components/Bar";
@@ -22,13 +23,16 @@ function useProductMutation(mutationFn, onSuccess) {
 
 export default function AdminProducts() {
     const { data, error, isPending, refetch } = useQuery({ queryKey: KEY, queryFn: async () => (await api.get("/admin/products")).products });
-    const [editing, setEditing] = useState(null); // "new" or a product id
+    // "new" or a product id. In the address, so the dashboard can link to a product.
+    const [params, setParams] = useSearchParams();
+    const editing = params.get("edit");
+    const setEditing = (id) => setParams(id ? { edit: id } : {}, { replace: true });
     if (isPending) return <Loading />;
     if (error) return <ErrorState error={error} onRetry={refetch} />;
     const product = data.find((p) => p._id === editing);
     return (
         <>
-            <div className="bar-actions"><Button onClick={() => setEditing("new")}>Add product</Button></div>
+            <div className="page-head"><h1>Products and stock</h1><Button onClick={() => setEditing("new")}>Add product</Button></div>
             {!data.length ? <Empty title="No products yet">Add your first bar to open the shop.</Empty> : (
                 <ul className="admin-products">
                     {data.map((p) => (

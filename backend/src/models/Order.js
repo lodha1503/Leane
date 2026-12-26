@@ -1,4 +1,6 @@
 const mongoose = require("mongoose");
+const { onlineTotal, codTotal } = require("../services/pricing");
+const { ALL: PAYMENT_METHODS } = require("../services/methods");
 
 const orderItemSchema = new mongoose.Schema(
     {
@@ -10,6 +12,8 @@ const orderItemSchema = new mongoose.Schema(
     },
     { _id: false }
 );
+
+const { UPDATE_TYPES } = require("../services/tracking");
 
 const addressSchema = new mongoose.Schema(
     {
@@ -43,6 +47,9 @@ const orderSchema = new mongoose.Schema(
         items: [orderItemSchema],
         subtotal: { type: Number, required: true },
         codFee: { type: Number, default: 0 },    // only on COD orders; see `total` below
+        deliveryFee: { type: Number, default: 0 },
+        coupon: { code: String, discount: Number },
+        prepaidOffer: { type: Number, default: 0 }, // taken off if paid online
         shippingAddress: addressSchema,
         /*
          * PENDING    checkout is still reserving stock (never shown to users)
@@ -61,8 +68,8 @@ const orderSchema = new mongoose.Schema(
         // RELEASED: returned to stock (cancelled). CONSUMED: gone for good (shipped).
         stockState: { type: String, enum: ["HELD", "RELEASED", "CONSUMED"] },
         expiresAt: Date,
-        // UPI: Google Pay, PhonePe etc. ONLINE: anything Razorpay offers.
-        paymentMethod: { type: String, enum: ["UPI", "ONLINE", "COD"], default: "ONLINE" },
+        // ONLINE: anything Razorpay offers. See services/methods.js.
+        paymentMethod: { type: String, enum: PAYMENT_METHODS, default: "ONLINE" },
         payment: {
             gatewayOrderId: String,
             paymentId: String,
@@ -70,6 +77,22 @@ const orderSchema = new mongoose.Schema(
             lastError: String
         },
         refunds: [refundSchema],
+        shipment: {
+            courier: String,
+            trackingNumber: String,
+            trackingUrl: String,
+            expectedAt: Date,
+            shippedAt: Date,
+            deliveredAt: Date,
+            returnedAt: Date,
+            // Posted by the shop while the parcel travels; the customer sees them.
+            updates: {
+                type: [{ type: { type: String, enum: UPDATE_TYPES, required: true }, place: String, note: String, at: Date }],
+                default: undefined
+            }
+        },
+        cancelledAt: Date,
+        adminNote: { type: String, select: false }, // never shown to the customer
         // Idempotency: a client sends the same key if it retries / double-clicks.
         idempotencyKey: { type: String }
     },
@@ -77,9 +100,14 @@ const orderSchema = new mongoose.Schema(
     { timestamps: true, autoIndex: false, id: false, toJSON: { virtuals: true } }
 );
 
-// What the customer pays. Online payments never include the COD fee.
+// The price of paying online never changes, even while the order is set to COD: the
+// Razorpay order is created for this amount, and it can still be paid.
+orderSchema.virtual("onlineTotal").get(function () {
+    return onlineTotal(this);
+});
+// What the customer pays the way the order stands now.
 orderSchema.virtual("total").get(function () {
-    return Math.round((this.subtotal + (this.codFee || 0)) * 100) / 100;
+    return this.paymentMethod === "COD" ? codTotal(this, this.codFee || 0) : onlineTotal(this);
 });
 
 // One order per (user, idempotencyKey). This must be a partial index: a *sparse*
@@ -98,6 +126,8 @@ orderSchema.index(
     { unique: true, partialFilterExpression: { "payment.gatewayOrderId": { $type: "string" } } }
 );
 orderSchema.index({ status: 1, expiresAt: 1 });
+orderSchema.index({ createdAt: -1 });
+orderSchema.index({ "shippingAddress.phone": 1 });
 orderSchema.index({ stockState: 1, status: 1 });
 orderSchema.index({ "refunds.status": 1 });
 

@@ -5,6 +5,11 @@ import { Button, Empty, ErrorState, Loading, Notice, useToast } from "../compone
 import { useCart, useCartAction, useTitle } from "../hooks";
 import { money, packLabel, plural } from "../format";
 
+function DeliveryNote({ pricing }) {
+    if (!pricing.deliveryFee) return "Free delivery. Discounts are applied at checkout.";
+    return `Delivery is ${money(pricing.deliveryFee)}. Add ${money(pricing.freeDeliveryFrom - pricing.subtotal)} more for free delivery.`;
+}
+
 export default function Cart() {
     useTitle("Cart");
     const toast = useToast();
@@ -60,7 +65,7 @@ export default function Cart() {
                     </dl>
                     {data.issues.length > 0
                         ? <Notice tone="bad">Lower or remove the marked items to continue.</Notice>
-                        : <p className="muted">Cash on delivery adds {money(data.codFee)}.</p>}
+                        : <p className="muted"><DeliveryNote pricing={data.pricing} /></p>}
                     {data.issues.length > 0 ? <Button disabled>Checkout</Button> : <Button to="/checkout">Checkout</Button>}
                 </aside>
             </div>

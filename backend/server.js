@@ -4,12 +4,15 @@ const mongoose = require("mongoose");
 const { PORT, isProd, MONGO_URI } = require("./src/config");
 const app = require("./src/app");
 const { connect } = require("./src/db");
+const settings = require("./src/services/settings");
 const { startSweeper } = require("./src/services/sweeper");
 const { seedProducts } = require("./src/controllers/productController");
 
 async function main() {
     await connect(MONGO_URI);
     console.log("MongoDB connected");
+
+    await settings.load();
 
     if (!isProd) {
         try {

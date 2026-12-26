@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const Coupon = require("./models/Coupon");
 const Cart = require("./models/Cart");
 const Order = require("./models/Order");
 const Product = require("./models/Product");
@@ -14,7 +15,7 @@ async function connect(uri) {
         throw e;
     });
     if (indexes.some((i) => i.name === oldIndex)) await Order.collection.dropIndex(oldIndex);
-    await Promise.all([Order.createIndexes(), Cart.init(), Product.init(), User.init()]);
+    await Promise.all([Order.createIndexes(), Cart.init(), Coupon.init(), Product.init(), User.init()]);
 }
 
 module.exports = { connect };

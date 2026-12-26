@@ -6,9 +6,9 @@ const API = "https://api.razorpay.com/v1";
 
 const isConfigured = () => !!(config.RAZORPAY_KEY_ID && config.RAZORPAY_KEY_SECRET);
 
-async function request(method, path, body) {
+async function request(method, path, body, secret = config.RAZORPAY_KEY_SECRET) {
     if (!isConfigured()) throw new Error("Razorpay keys are not configured");
-    const auth = Buffer.from(`${config.RAZORPAY_KEY_ID}:${config.RAZORPAY_KEY_SECRET}`).toString("base64");
+    const auth = Buffer.from(`${config.RAZORPAY_KEY_ID}:${secret}`).toString("base64");
     const res = await fetch(API + path, {
         method,
         headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
@@ -31,18 +31,10 @@ function signatureMatches(payload, signature, secret) {
     return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
-// Razorpay Checkout display config: UPI only. It offers the customer's UPI apps itself.
-const UPI_ONLY = {
-    display: {
-        blocks: { upi: { name: "Pay via UPI", instruments: [{ method: "upi" }] } },
-        sequence: ["block.upi"],
-        preferences: { show_default_blocks: false }
-    }
-};
-
 module.exports = {
-    UPI_ONLY,
     isConfigured,
+    // This one is meant for browsers: Razorpay rejects it when the secret is sent.
+    getMethods: () => request("GET", "/methods", undefined, ""),
     // Amounts are in paise.
     createOrder: ({ amount, currency, receipt }) => request("POST", "/orders", { amount, currency, receipt }),
     getPayment: (id) => request("GET", `/payments/${encodeURIComponent(id)}`),

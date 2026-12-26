@@ -42,8 +42,19 @@ async function request(method, path, body) {
     return { ...data, httpStatus: res.status };
 }
 
+// For files: a plain link can't send the login token.
+async function download(path, filename) {
+    const res = await fetch(`${BASE}/api${path}`, { headers: { Authorization: `Bearer ${token.get()}` } }).catch(() => null);
+    if (!res?.ok) throw new ApiError(res?.status || 0, "The download didn't work. Please try again.");
+    const url = URL.createObjectURL(await res.blob());
+    Object.assign(document.createElement("a"), { href: url, download: filename }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const api = {
+    download,
     get: (path) => request("GET", path),
     post: (path, body = {}) => request("POST", path, body),
+    delete: (path) => request("DELETE", path),
     patch: (path, body = {}) => request("PATCH", path, body)
 };

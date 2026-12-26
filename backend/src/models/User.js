@@ -18,6 +18,12 @@ const userSchema = new mongoose.Schema(
         default: "user"
     },
 
+    // Can log in and see old orders, but not place new ones.
+    isBlocked: {
+        type: Boolean,
+        default: false
+    },
+
     isVerified: {
         type: Boolean,
         default: false

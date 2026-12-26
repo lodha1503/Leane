@@ -16,6 +16,17 @@ export function useCart() {
     return useQuery({ queryKey: ["cart"], queryFn: () => api.get("/cart/total"), enabled: signedIn });
 }
 
+// The cart's price with a coupon. Under ["cart"], so it follows every cart change.
+export const useCouponQuote = (code) =>
+    useQuery({
+        queryKey: ["cart", "coupon", code],
+        queryFn: () => api.get(`/cart/total?coupon=${encodeURIComponent(code)}`),
+        enabled: !!code
+    });
+
+export const usePaymentMethods = () =>
+    useQuery({ queryKey: ["payment-methods"], queryFn: async () => (await api.get("/payments/methods")).methods, staleTime: 5 * 60_000 });
+
 export function useCartAction(action) {
     const queryClient = useQueryClient();
     return useMutation({

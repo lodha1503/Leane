@@ -1,5 +1,10 @@
 import { api } from "./api";
 
+const TEXT = {
+    PENDING: "Your bank hasn't confirmed the payment yet. This page updates by itself, so there's no need to pay again.",
+    DISMISSED: "The payment wasn't finished. Your bars are still held, so you can try again."
+};
+
 let script;
 function loadCheckout() {
     script ??= new Promise((resolve, reject) => {
@@ -21,8 +26,9 @@ function loadCheckout() {
  * Resolves with { outcome: "PAID" | "PENDING" | "DISMISSED", order? }.
  * Rejects with the API's error, whose data.order is set if the money is being refunded.
  */
-export async function payOnline(order, paymentMethod) {
-    const payment = await api.post("/payments/create", { orderId: order._id, paymentMethod });
+async function payOnline(order) {
+    // ONLINE: the window shows every method the Razorpay account has.
+    const payment = await api.post("/payments/create", { orderId: order._id, paymentMethod: "ONLINE" });
     await loadCheckout();
 
     const response = await new Promise((resolve) => {
@@ -48,4 +54,14 @@ export async function payOnline(order, paymentMethod) {
         razorpay_signature: response.razorpay_signature
     });
     return { outcome: result.httpStatus === 202 ? "PENDING" : "PAID", order: result.order };
+}
+
+// The same for a page to show. Never rejects: { paid, order?, message?: { text, tone? } }
+export async function pay(order) {
+    try {
+        const { outcome, order: updated } = await payOnline(order);
+        return { paid: outcome === "PAID", order: updated, message: TEXT[outcome] && { text: TEXT[outcome] } };
+    } catch (error) {
+        return { paid: false, order: error.data?.order, message: { text: error.message, tone: "bad" } };
+    }
 }

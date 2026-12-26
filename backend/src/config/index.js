@@ -7,6 +7,13 @@ if (isProd) {
     if (missing.length) throw new Error(`Missing required env vars in production: ${missing.join(", ")}`);
 }
 
+// A typo in a price must stop the server, not end up in someone's total.
+const amount = (name, fallback, max = Infinity) => {
+    const value = Number(process.env[name] || fallback);
+    if (!(value >= 0 && value <= max)) throw new Error(`${name} must be a number from 0${max < Infinity ? ` to ${max}` : ""}`);
+    return value;
+};
+
 module.exports = {
     NODE_ENV,
     isProd,
@@ -29,12 +36,22 @@ module.exports = {
 
     TWILIO_ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID,
     TWILIO_AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN,
+    TWILIO_VERIFY_SID: process.env.TWILIO_VERIFY_SID,
     TWILIO_FROM: process.env.TWILIO_FROM,
 
     // How long an unpaid order holds its stock before it is auto-cancelled.
     PAYMENT_WINDOW_MINUTES: Number(process.env.PAYMENT_WINDOW_MINUTES) || 15,
     CURRENCY: "INR",
-    COD_FEE: Number(process.env.COD_FEE || 20), // rupees added to cash on delivery orders
+    COD_FEE: amount("COD_FEE", 20), // rupees added to cash on delivery orders
+    DELIVERY_FEE: amount("DELIVERY_FEE", 50), // rupees
+    FREE_DELIVERY_FROM: amount("FREE_DELIVERY_FROM", 500), // goods worth this much ship free
+    PREPAID_DISCOUNT_PERCENT: amount("PREPAID_DISCOUNT_PERCENT", 5, 90), // off for paying online
+    // The prices above and these can be changed in the admin (services/settings.js).
+    COD_ENABLED: true,
+    COD_MAX_TOTAL: 0, // rupees, 0 for no limit
+    LOW_STOCK_AT: 5,
+    BEST_SELLER_COUNT: 3, // bars that get the badge, 0 for none
+    ANNOUNCEMENT: "",
     RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
     RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET
