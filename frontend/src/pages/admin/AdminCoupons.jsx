@@ -33,7 +33,7 @@ export default function AdminCoupons() {
     if (error) return <ErrorState error={error} onRetry={refetch} />;
     return (
         <>
-            <div className="bar-actions"><Button onClick={() => setAdding(true)}>Add coupon</Button></div>
+            <div className="page-head"><h1>Coupons</h1><Button onClick={() => setAdding(true)}>Add coupon</Button></div>
             {!data.length ? <Empty title="No coupons yet">Add a code and customers can enter it at checkout.</Empty> : (
                 <div className="table-scroll">
                     <table>

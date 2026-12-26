@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../api";
 import { Bar } from "../components/Bar";
 import { PriceLines } from "../components/PriceLines";
 import { Button, Dialog, ErrorState, Loading, Notice, Status, useToast } from "../components/ui";
-import { useCart, useOrder, useSecondsUntil, useStoreOrder, useTitle } from "../hooks";
-import { METHOD_LABEL, awaitsPayment, dateTime, isCod, money, orderNumber, packLabel } from "../format";
-import { payOnline } from "../razorpay";
+import { useOrder, useSecondsUntil, useStoreOrder, useTitle } from "../hooks";
+import { METHOD_LABEL, awaitsPayment, dateTime, hasReceipt, isCod, money, orderNumber, packLabel } from "../format";
+import { pay } from "../razorpay";
 
 export default function Order() {
     const { id } = useParams();
@@ -21,8 +21,13 @@ export default function Order() {
 function Details({ order }) {
     const location = useLocation();
     const navigate = useNavigate();
-    // Read once, then dropped, so a refresh doesn't reopen the payment window.
+    // Read once, then dropped, so a refresh doesn't show it again.
+    const [message] = useState(() => location.state?.message);
     const [justPlaced] = useState(() => !!location.state?.justPlaced);
+    // Also when the bank confirms late, or the order is paid from this page.
+    const [wasUnpaid] = useState(() => awaitsPayment(order));
+    const [closed, setClosed] = useState(false);
+    const successful = order.status === "PAID" || (isCod(order) && order.status === "PLACED");
     useEffect(() => {
         if (location.state) navigate(location.pathname, { replace: true, state: null });
     }, [location, navigate]);
@@ -31,13 +36,14 @@ function Details({ order }) {
         <>
             <Link to="/orders" className="back">Your orders</Link>
             <div className="order-title">
-                <h1>{justPlaced && isCod(order) && order.status === "PLACED" ? "Order confirmed" : `Order ${orderNumber(order)}`}</h1>
+                <h1>Order {orderNumber(order)}</h1>
                 <Status order={order} />
             </div>
-            <p className="muted">Placed {dateTime(order.createdAt)}{justPlaced && isCod(order) ? `, order ${orderNumber(order)}` : ""}</p>
+            <p className="muted">Placed {dateTime(order.createdAt)}</p>
+            <Success order={order} open={successful && (justPlaced || wasUnpaid) && !closed} onClose={() => setClosed(true)} />
             <div className="split">
                 <div className="stack-lg">
-                    {awaitsPayment(order) ? <Pay order={order} startNow={justPlaced} /> : <Progress order={order} />}
+                    {awaitsPayment(order) ? <Pay order={order} initialMessage={message} /> : <Progress order={order} />}
                     <section>
                         <h2>Items</h2>
                         <ul className="lines">
@@ -62,10 +68,30 @@ function Details({ order }) {
                         {(isCod(order) || order.payment?.paidAt) && <div><dt>Payment</dt><dd>{METHOD_LABEL[order.paymentMethod]}</dd></div>}
                     </dl>
                     {order.shippingAddress && <Address address={order.shippingAddress} />}
+                    {hasReceipt(order) && <Button to={`/orders/${order._id}/receipt`} variant="secondary">View receipt</Button>}
                     <Cancel order={order} />
                 </aside>
             </div>
         </>
+    );
+}
+
+function Success({ order, open, onClose }) {
+    return (
+        <Dialog open={open} onClose={onClose} title="Order successful">
+            <svg className="success-tick" viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="34" /><path d="M21 37l10.5 10.5L52 27" /></svg>
+            <p className="success-text">
+                {isCod(order)
+                    ? <>Thank you! Keep <strong>{money(order.total)}</strong> ready in cash for the delivery.</>
+                    : <>Thank you! We received your payment of <strong>{money(order.total)}</strong>.</>}
+            </p>
+            <p className="success-text muted">Order number {orderNumber(order)}</p>
+            <div className="success-actions">
+                <Button to={`/orders/${order._id}/receipt`}>View receipt</Button>
+                <Button to={`/orders/${order._id}/track`} variant="secondary">Track order</Button>
+                <Button to="/" variant="secondary">Keep shopping</Button>
+            </div>
+        </Dialog>
     );
 }
 
@@ -94,6 +120,7 @@ function Progress({ order }) {
             <ol className="steps" aria-label="Progress">
                 {steps.map((step, i) => <li key={step} className={i <= at ? "done" : ""} aria-current={i === at ? "step" : undefined}>{step}</li>)}
             </ol>
+            <p className="actions"><Button to={`/orders/${order._id}/track`}>Track order</Button></p>
             {isCod(order) && order.status !== "DELIVERED" && <p>Keep {money(order.total)} ready in cash for the delivery.</p>}
             {order.refunds.length > 0 && <Notice><strong>You paid more than once.</strong><Refunds order={order} /></Notice>}
         </section>
@@ -110,48 +137,18 @@ function Refunds({ order }) {
     return order.refunds.map((r) => <p key={r.paymentId}>{text[r.status]}</p>);
 }
 
-const PAY_LABEL = {
-    UPI: "Pay with UPI", CARD: "Pay by card", NETBANKING: "Pay with netbanking", WALLET: "Pay with a wallet",
-    EMI: "Pay with EMI", PAYLATER: "Use pay later"
-};
-
-function Pay({ order, startNow }) {
+function Pay({ order, initialMessage }) {
     const storeOrder = useStoreOrder();
-    const toast = useToast();
-    const codFee = useCart().data?.codFee;
     const seconds = useSecondsUntil(order.expiresAt);
-    const [message, setMessage] = useState(null);
-
+    const [message, setMessage] = useState(initialMessage);
     const online = useMutation({
-        mutationFn: (method) => payOnline(order, method),
+        mutationFn: () => pay(order),
         onMutate: () => setMessage(null),
         onSuccess: (result) => {
+            setMessage(result.message);
             if (result.order) storeOrder(result.order);
-            if (result.outcome === "PAID") toast("Payment received, thank you");
-            if (result.outcome === "PENDING") setMessage({ text: "Your bank hasn't confirmed the payment yet. This page updates by itself, so there's no need to pay again." });
-            if (result.outcome === "DISMISSED") setMessage({ text: "The payment wasn't finished. Your bars are still held, so you can try again." });
-        },
-        onError: (error) => {
-            if (error.data?.order) storeOrder(error.data.order);
-            setMessage({ text: error.message, tone: "bad" });
         }
     });
-    const cod = useMutation({
-        mutationFn: () => api.post("/payments/create", { orderId: order._id, paymentMethod: "COD" }),
-        onMutate: () => setMessage(null),
-        onSuccess: (result) => { storeOrder(result.order); toast("Changed to cash on delivery"); },
-        onError: (error) => setMessage({ text: error.message, tone: "bad" })
-    });
-
-    // Coming straight from checkout: open the payment window without another click.
-    const started = useRef(false);
-    const { mutate } = online;
-    const start = useCallback(() => {
-        if (started.current) return;
-        started.current = true;
-        mutate(order.paymentMethod);
-    }, [mutate, order.paymentMethod]);
-    useEffect(() => { if (startNow) start(); }, [startNow, start]);
 
     if (seconds === 0) {
         return <Notice><strong>Time to pay has run out.</strong><p>The order is being cancelled. If you did pay, this page will update in a minute.</p></Notice>;
@@ -159,27 +156,14 @@ function Pay({ order, startNow }) {
     if (!order.shippingAddress) {
         return <Notice tone="bad">This order has no delivery address, so it can't be paid. Please cancel it and order again.</Notice>;
     }
-    const busy = online.isPending || cod.isPending;
     return (
         <section className="pay">
-            <h2>Pay {money(order.onlineTotal)} to confirm</h2>
+            <h2>Pay to confirm your order</h2>
             {seconds !== null && (
                 <p>We're holding your bars for <strong className="timer">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</strong></p>
             )}
             {message && <Notice tone={message.tone}>{message.text}</Notice>}
-            <div className="actions">
-                <Button busy={online.isPending} disabled={busy} onClick={() => online.mutate(order.paymentMethod)}>
-                    {PAY_LABEL[order.paymentMethod] || "Pay online"}
-                </Button>
-                {order.paymentMethod !== "ONLINE" && (
-                    <Button variant="secondary" disabled={busy} onClick={() => online.mutate("ONLINE")}>Other ways to pay online</Button>
-                )}
-                {order.expiresAt && (
-                    <Button variant="secondary" busy={cod.isPending} disabled={busy} onClick={() => cod.mutate()}>
-                        Cash on delivery{codFee === undefined ? "" : `, ${money(order.onlineTotal + order.prepaidOffer + codFee)}`}
-                    </Button>
-                )}
-            </div>
+            <div className="actions"><Button busy={online.isPending} onClick={() => online.mutate()}>Pay {money(order.onlineTotal)}</Button></div>
         </section>
     );
 }

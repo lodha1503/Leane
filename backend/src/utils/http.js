@@ -21,6 +21,9 @@ const errorHandler = (err, req, res, next) => {
     if (err.name === "ValidationError") {
         return res.status(400).json({ success: false, message: err.message });
     }
+    if (err.name === "CastError") {
+        return res.status(400).json({ success: false, message: `Invalid ${err.path}` });
+    }
     console.error(`${req.method} ${req.path} failed:`, err);
     return res.status(500).json({ success: false, message: "Something went wrong, please try again." });
 };

@@ -2,7 +2,9 @@ const Order = require("../models/Order");
 const razorpay = require("./razorpay");
 const methods = require("./methods");
 const { HttpError } = require("../utils/http");
-const { CURRENCY, COD_FEE } = require("../config");
+const config = require("../config");
+const { codTotal } = require("./pricing");
+const { CURRENCY } = config;
 
 const toPaise = (rupees) => Math.round(rupees * 100);
 
@@ -35,13 +37,14 @@ async function start(order) {
 // Requiring an open payment window keeps this from racing the sweeper, which only
 // cancels orders whose window has ended.
 async function switchToCod(order) {
+    if (order.paymentMethod !== "COD") methods.requireCod(codTotal(order, config.COD_FEE));
     const updated = await Order.findOneAndUpdate(
         {
             _id: order._id,
             status: "PLACED",
             $or: [{ paymentMethod: "COD" }, { expiresAt: { $gt: new Date() } }]
         },
-        { $set: { paymentMethod: "COD", codFee: COD_FEE }, $unset: { expiresAt: 1 } },
+        { $set: { paymentMethod: "COD", codFee: config.COD_FEE }, $unset: { expiresAt: 1 } },
         { returnDocument: "after" }
     );
     if (!updated) throw new HttpError(409, "This order can no longer be changed to cash on delivery");
@@ -131,7 +134,10 @@ async function processRefunds(orderId) {
         const due = { status: "PENDING", $or: [{ leaseUntil: null }, { leaseUntil: { $lte: now } }] };
         const before = await Order.findOneAndUpdate(
             { _id: orderId, refunds: { $elemMatch: due } },
-            { $set: { "refunds.$.leaseUntil": new Date(now.getTime() + 120_000) } }
+            {
+                $set: { "refunds.$.leaseUntil": new Date(now.getTime() + 120_000) },
+                $unset: { "refunds.$.lastError": 1 }
+            }
         );
         if (!before) return Order.findById(orderId);
 

@@ -5,16 +5,17 @@ const coupons = require("../services/coupons");
 const { price, onlineTotal, codTotal, round } = require("../services/pricing");
 const { HttpError, isId } = require("../utils/http");
 const config = require("../config");
-const { COD_FEE } = config;
+const { codAllowed } = require("../services/methods");
 
 // The full price of a cart, for both ways of paying.
 const quote = (subtotal, coupon) => {
     const parts = price(subtotal, coupon);
     return {
         ...parts,
-        codFee: COD_FEE,
+        codFee: config.COD_FEE,
         onlineTotal: onlineTotal(parts),
-        codTotal: codTotal(parts, COD_FEE),
+        codTotal: codTotal(parts, config.COD_FEE),
+        codAllowed: codAllowed(codTotal(parts, config.COD_FEE)),
         freeDeliveryFrom: config.FREE_DELIVERY_FROM
     };
 };
@@ -240,7 +241,7 @@ const cartTotal = async (req, res) => {
                 success: true,
                 message: "Cart is empty",
                 subtotal: 0,
-                codFee: COD_FEE,
+                codFee: config.COD_FEE,
                 pricing: quote(0),
                 totalItems: 0,
                 issues: [],
@@ -310,7 +311,7 @@ const cartTotal = async (req, res) => {
             success: true,
             message: "Cart total calculated successfully!",
             subtotal,
-            codFee: COD_FEE, // added only if the customer picks cash on delivery
+            codFee: config.COD_FEE, // added only if the customer picks cash on delivery
             pricing: quote(subtotal, coupon),
             couponError,
             totalItems,

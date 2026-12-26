@@ -13,6 +13,8 @@ const orderItemSchema = new mongoose.Schema(
     { _id: false }
 );
 
+const { UPDATE_TYPES } = require("../services/tracking");
+
 const addressSchema = new mongoose.Schema(
     {
         name: { type: String, required: true, trim: true, maxlength: 100 },
@@ -75,6 +77,22 @@ const orderSchema = new mongoose.Schema(
             lastError: String
         },
         refunds: [refundSchema],
+        shipment: {
+            courier: String,
+            trackingNumber: String,
+            trackingUrl: String,
+            expectedAt: Date,
+            shippedAt: Date,
+            deliveredAt: Date,
+            returnedAt: Date,
+            // Posted by the shop while the parcel travels; the customer sees them.
+            updates: {
+                type: [{ type: { type: String, enum: UPDATE_TYPES, required: true }, place: String, note: String, at: Date }],
+                default: undefined
+            }
+        },
+        cancelledAt: Date,
+        adminNote: { type: String, select: false }, // never shown to the customer
         // Idempotency: a client sends the same key if it retries / double-clicks.
         idempotencyKey: { type: String }
     },
@@ -108,6 +126,8 @@ orderSchema.index(
     { unique: true, partialFilterExpression: { "payment.gatewayOrderId": { $type: "string" } } }
 );
 orderSchema.index({ status: 1, expiresAt: 1 });
+orderSchema.index({ createdAt: -1 });
+orderSchema.index({ "shippingAddress.phone": 1 });
 orderSchema.index({ stockState: 1, status: 1 });
 orderSchema.index({ "refunds.status": 1 });
 

@@ -56,6 +56,7 @@ function Details({ product }) {
             <ProductArt product={product} pack={size} className="art-large" large />
             <div className="product-info">
                 <Link to="/" className="back">All bars</Link>
+                {product.bestSeller && <span className="best-badge">Best seller</span>}
                 <h1>{product.name}</h1>
                 <p className="lead">{product.description}</p>
                 <p className="protein"><strong>{product.proteinPerBarGrams} g</strong> protein per bar</p>

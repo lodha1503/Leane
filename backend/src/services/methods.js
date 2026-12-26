@@ -1,3 +1,5 @@
+const config = require("../config");
+const { HttpError } = require("../utils/http");
 const razorpay = require("./razorpay");
 
 // Payment choices we offer -> the Razorpay methods behind them.
@@ -18,8 +20,21 @@ let cache = { until: 0 };
 // true, or a list / map with at least one entry switched on.
 const isOn = (v) => v === true || v === 1 || (!!v && typeof v === "object" && Object.values(v).some(Boolean));
 
+const codAllowed = (total) => config.COD_ENABLED && (!config.COD_MAX_TOTAL || total <= config.COD_MAX_TOTAL);
+function requireCod(total) {
+    if (codAllowed(total)) return;
+    throw new HttpError(
+        409,
+        config.COD_ENABLED
+            ? `Cash on delivery is available for orders up to ₹${config.COD_MAX_TOTAL}`
+            : "Cash on delivery isn't available right now"
+    );
+}
+
+const available = async () => (await fromAccount()).filter((m) => m !== "COD" || config.COD_ENABLED);
+
 // What this Razorpay account has switched on, so we never offer a choice that can't work.
-async function available() {
+async function fromAccount() {
     if (!razorpay.isConfigured()) return ["COD"];
     if (cache.until > Date.now()) return cache.methods;
     try {
@@ -54,4 +69,4 @@ function checkoutConfig(method) {
 const fromGateway = (gatewayMethod) =>
     Object.keys(GATEWAY_METHODS).find((m) => GATEWAY_METHODS[m].includes(gatewayMethod)) || "ONLINE";
 
-module.exports = { ALL, available, checkoutConfig, fromGateway };
+module.exports = { ALL, available, codAllowed, requireCod, checkoutConfig, fromGateway };

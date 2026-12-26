@@ -19,10 +19,16 @@ import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
 import Orders from "./pages/Orders";
 import Order from "./pages/Order";
+import Receipt from "./pages/Receipt";
+import { TrackOrder, TrackPublic } from "./pages/Track";
 import Account from "./pages/Account";
 
 // Customers never need to download the admin code.
 const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
+const AdminDashboard = lazy(() => import("./pages/admin/AdminDashboard"));
+const AdminCustomers = lazy(() => import("./pages/admin/AdminCustomers"));
+const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
+const PackingSlip = lazy(() => import("./pages/admin/PackingSlip"));
 const AdminOrders = lazy(() => import("./pages/admin/AdminOrders"));
 const AdminCoupons = lazy(() => import("./pages/admin/AdminCoupons"));
 const AdminProducts = lazy(() => import("./pages/admin/AdminProducts"));
@@ -56,6 +62,7 @@ const router = createBrowserRouter([
             { path: "/", element: <Shop /> },
             { path: "/products/:id", element: <Product /> },
             { path: "/login", element: <Login /> },
+            { path: "/track", element: <TrackPublic /> },
             {
                 element: <RequireAuth />,
                 children: [
@@ -63,6 +70,8 @@ const router = createBrowserRouter([
                     { path: "/checkout", element: <Checkout /> },
                     { path: "/orders", element: <Orders /> },
                     { path: "/orders/:id", element: <Order /> },
+                    { path: "/orders/:id/receipt", element: <Receipt /> },
+                    { path: "/orders/:id/track", element: <TrackOrder /> },
                     { path: "/account", element: <Account /> },
                     {
                         path: "/admin",
@@ -70,7 +79,11 @@ const router = createBrowserRouter([
                         children: [{
                             element: <Suspense fallback={<Loading />}><AdminLayout /></Suspense>,
                             children: [
-                                { index: true, element: <AdminOrders /> },
+                                { index: true, element: <AdminDashboard /> },
+                                { path: "orders", element: <AdminOrders /> },
+                                { path: "orders/:id/slip", element: <PackingSlip /> },
+                                { path: "customers", element: <AdminCustomers /> },
+                                { path: "settings", element: <AdminSettings /> },
                                 { path: "products", element: <AdminProducts /> },
                                 { path: "coupons", element: <AdminCoupons /> }
                             ]

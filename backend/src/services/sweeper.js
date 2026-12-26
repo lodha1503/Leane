@@ -1,4 +1,5 @@
 const Order = require("../models/Order");
+const settings = require("./settings");
 const razorpay = require("./razorpay");
 const { cancel, settleStock, discardPending } = require("./orders");
 const { settle, processRefunds } = require("./payments");
@@ -49,6 +50,7 @@ function startSweeper(intervalMs = 60_000) {
         if (running) return;
         running = true;
         try {
+            await settings.load();
             await sweep();
         } catch (err) {
             console.error("Sweep failed:", err.message);

@@ -1,5 +1,5 @@
 const inr = new Intl.NumberFormat("en-IN", {
-    style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2
+    style: "currency", currency: "INR", minimumFractionDigits: 2, trailingZeroDisplay: "stripIfInteger"
 });
 export const money = (rupees) => inr.format(rupees);
 
@@ -21,6 +21,10 @@ export const METHOD_LABEL = {
 
 export const isCod = (order) => order.paymentMethod === "COD";
 export const awaitsPayment = (order) => order.status === "PLACED" && !isCod(order);
+
+// Something was paid, or will be in cash.
+export const hasReceipt = (order) =>
+    !!order.payment?.paidAt || (isCod(order) && !["CANCELLED", "RETURNED"].includes(order.status));
 
 // What a status means to the customer. tone: wait | good | bad | plain
 export function statusInfo(order) {

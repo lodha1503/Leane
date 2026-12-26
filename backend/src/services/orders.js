@@ -3,9 +3,11 @@ const Order = require("../models/Order");
 const { reserve, releaseAll, consumeAll } = require("./stock");
 const { addLine, claimLines } = require("./cart");
 const coupons = require("./coupons");
-const { price } = require("./pricing");
+const { price, codTotal } = require("./pricing");
 const { HttpError } = require("../utils/http");
-const { PAYMENT_WINDOW_MINUTES, COD_FEE } = require("../config");
+const methods = require("./methods");
+const config = require("../config");
+const { PAYMENT_WINDOW_MINUTES } = config;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,6 +50,8 @@ async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod
             throw err;
         }
     }
+    const codFee = paymentMethod === "COD" ? config.COD_FEE : 0;
+    if (paymentMethod === "COD") methods.requireCod(codTotal(price(total(items), early), codFee));
     let order;
     try {
         order = await Order.create({
@@ -56,7 +60,7 @@ async function checkout(userId, { idempotencyKey, shippingAddress, paymentMethod
             ...price(total(items), early),
             shippingAddress,
             paymentMethod,
-            codFee: paymentMethod === "COD" ? COD_FEE : 0,
+            codFee,
             status: "PENDING",
             stockState: "HELD",
             ...(idempotencyKey ? { idempotencyKey } : {})
@@ -175,7 +179,7 @@ async function cancel(order, from) {
             "payment.paymentId": paymentId ?? null
         },
         {
-            $set: { status: "CANCELLED" },
+            $set: { status: "CANCELLED", cancelledAt: new Date() },
             ...(paymentId ? { $push: { refunds: { paymentId, reason: "Order cancelled" } } } : {})
         },
         { returnDocument: "after" }

@@ -2,7 +2,7 @@ const User = require("../models/User");
 const otpStore = require("../utils/otpStore");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { sendSms } = require("../services/sms");
+const sms = require("../services/sms");
 const {
   JWT_SECRET,
   OTP_TTL_SECONDS,
@@ -36,13 +36,21 @@ const sendOTP = async (req, res) => {
       });
     }
 
+    const mode = sms.mode();
+    if (!mode && isProd) throw new Error("SMS is not configured");
+    if (mode === "verify") {
+      await sms.startVerify(phone);
+      await otpStore.del(`otp:tries:${phone}`);
+      return res.status(200).json({ success: true, message: "OTP sent successfully" });
+    }
+
     const otp = crypto.randomInt(100000, 1000000).toString();
 
     await otpStore.set(`otp:${phone}`, otp, OTP_TTL_SECONDS);
     await otpStore.del(`otp:tries:${phone}`);
 
-    if (isProd) {
-      await sendSms(phone, `${otp} is your Leane login code. It expires in 5 minutes.`);
+    if (mode === "sms") {
+      await sms.sendSms(phone, `${otp} is your Leane login code. It expires in 5 minutes.`);
     } else {
       console.log("Generated OTP:", otp);
     }
@@ -50,9 +58,8 @@ const sendOTP = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "OTP sent successfully",
-      // Dev convenience: surface the OTP so the UI can auto-fill it.
-      // Never sent in production.
-      ...(isProd ? {} : { devOtp: otp }),
+      // Development without SMS: surface the OTP so the UI can show it.
+      ...(mode ? {} : { devOtp: otp }),
     });
   } catch (error) {
     console.error("Sending OTP failed:", error.message);
@@ -72,16 +79,17 @@ const verifyOTP = async (req, res) => {
         message: "Phone number must be exactly 10 digits",
       });
     }
-    if (!otp) {
+    if (!/^\d{6}$/.test(String(otp ?? ""))) {
       return res.status(400).json({
         success: false,
-        message: "otp required",
+        message: "Enter the 6-digit code",
       });
     }
 
-    const storedOTP = await otpStore.get(`otp:${phone}`);
+    const viaVerify = sms.mode() === "verify";
+    const storedOTP = viaVerify ? null : await otpStore.get(`otp:${phone}`);
 
-    if (!storedOTP) {
+    if (!viaVerify && !storedOTP) {
       return res.status(400).json({
         success: false,
         message: "OTP expired",
@@ -97,7 +105,15 @@ const verifyOTP = async (req, res) => {
       });
     }
 
-    if (storedOTP !== String(otp)) {
+    const checked = viaVerify ? await sms.checkVerify(phone, String(otp)) : null;
+    if (checked === "expired") {
+      return res.status(400).json({
+        success: false,
+        message: "This code has expired, please request a new one",
+      });
+    }
+
+    if (viaVerify ? checked !== "approved" : storedOTP !== String(otp)) {
       return res.status(400).json({
         success: false,
         message: "Invalid OTP",
@@ -105,7 +121,8 @@ const verifyOTP = async (req, res) => {
     }
 
     // Deleting is what uses the OTP up, so it works once even for parallel requests.
-    if (!(await otpStore.del(`otp:${phone}`))) {
+    // Twilio Verify does the same on its side.
+    if (!viaVerify && !(await otpStore.del(`otp:${phone}`))) {
       return res.status(400).json({
         success: false,
         message: "OTP expired",
@@ -126,9 +143,10 @@ const verifyOTP = async (req, res) => {
       user,
     });
   } catch (error) {
+    console.error("Checking OTP failed:", error.message);
     return res.status(500).json({
       success: false,
-      message: error.message,
+      message: "Could not check the code, please try again",
     });
   }
 };

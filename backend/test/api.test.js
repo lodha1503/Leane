@@ -145,6 +145,36 @@ test("OTP locks after 5 wrong tries, and sending is limited", async () => {
     assert.equal(sends.filter((r) => r.status === 429).length, 1);
 });
 
+test("with Twilio Verify the code is never shown, and Twilio decides if it is right", async () => {
+    const sms = require("../src/services/sms");
+    const original = { ...sms };
+    const sent = [];
+    Object.assign(sms, {
+        mode: () => "verify",
+        startVerify: async (phone) => { sent.push(phone); },
+        checkVerify: async (phone, code) => ({ 123456: "approved", 999999: "expired" })[code] || "wrong"
+    });
+    try {
+        const phone = "9333333333";
+        const send = await call(null, "POST", "/api/auth/send-otp", { phone });
+        assert.deepEqual([send.status, send.devOtp, sent], [200, undefined, [phone]]);
+        const check = (otp) => call(null, "POST", "/api/auth/verify-otp", { phone, otp });
+        assert.equal((await check("111111")).status, 400);
+        assert.match((await check("999999")).message, /expired/);
+        assert.equal((await check({ $ne: 1 })).status, 400);
+        assert.ok((await check("123456")).token);
+        await check("111111");
+        await check("111111");
+        assert.equal((await check("123456")).status, 429); // our own limit on guesses still holds
+        sms.startVerify = async () => { throw new Error("unverified number"); };
+        const failed = await call(null, "POST", "/api/auth/send-otp", { phone });
+        assert.equal(failed.status, 500);
+        assert.doesNotMatch(JSON.stringify(failed), /unverified/);
+    } finally {
+        Object.assign(sms, original);
+    }
+});
+
 /* ---------- cart ---------- */
 test("parallel adds end up on one line with the right quantity", async () => {
     const p = await newProduct(100);

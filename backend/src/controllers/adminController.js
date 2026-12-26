@@ -1,7 +1,5 @@
-const Order = require("../models/Order");
 const Coupon = require("../models/Coupon");
 const Product = require("../models/Product");
-const { settleStock } = require("../services/orders");
 const { HttpError, isId } = require("../utils/http");
 
 const PRODUCT_FIELDS = ["name", "description", "price", "proteinPerBarGrams", "images", "isActive"];
@@ -69,45 +67,6 @@ const setVariant = async (req, res) => {
     res.json({ success: true, product });
 };
 
-// GET /orders?status=PAID&page=1
-const listOrders = async (req, res) => {
-    const { status } = req.query;
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const filter = { status: typeof status === "string" ? status : { $ne: "PENDING" } };
-    const [orders, total] = await Promise.all([
-        Order.find(filter).sort({ createdAt: -1 }).skip((page - 1) * 50).limit(50).populate("user", "phone name"),
-        Order.countDocuments(filter)
-    ]);
-    res.json({ success: true, page, total, orders });
-};
-
-// PATCH /orders/:id/status { status: "SHIPPED" | "DELIVERED" | "RETURNED" }
-// What an order must be for each step. RETURNED is a COD parcel nobody paid for; its
-// stock is not added back by itself, since the goods may be damaged (use setVariant).
-const ALLOWED_FROM = {
-    SHIPPED: { $or: [{ status: "PAID" }, { status: "PLACED", paymentMethod: "COD" }] },
-    DELIVERED: { status: "SHIPPED" },
-    RETURNED: { status: "SHIPPED", paymentMethod: "COD" }
-};
-const updateOrderStatus = async (req, res) => {
-    const status = req.body?.status;
-    if (typeof status !== "string" || !Object.hasOwn(ALLOWED_FROM, status)) {
-        throw new HttpError(400, "status must be SHIPPED, DELIVERED or RETURNED");
-    }
-    // Atomic, so an order can't be shipped and cancelled at the same time.
-    const order = await Order.findOneAndUpdate(
-        { _id: requireId(req.params.id, "Order"), ...ALLOWED_FROM[status] },
-        { status },
-        { returnDocument: "after" }
-    );
-    if (!order) throw new HttpError(409, `This order can't become ${status} from its current status`);
-    await settleStock(order);
-    if (status === "DELIVERED" && order.paymentMethod === "COD") {
-        await Order.updateOne({ _id: order._id }, { "payment.paidAt": new Date() }); // cash collected
-    }
-    res.json({ success: true, order: await Order.findById(order._id) });
-};
-
 const COUPON_FIELDS = [
     "code", "type", "value", "maxDiscount", "minSubtotal", "maxUses", "perUserLimit", "firstOrderOnly", "expiresAt"
 ];
@@ -139,4 +98,4 @@ const setCouponActive = async (req, res) => {
     res.json({ success: true, coupon });
 };
 
-module.exports = { listCoupons, createCoupon, setCouponActive, listProducts, createProduct, updateProduct, setVariant, listOrders, updateOrderStatus };
+module.exports = { listCoupons, createCoupon, setCouponActive, listProducts, createProduct, updateProduct, setVariant };

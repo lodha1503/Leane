@@ -1,10 +1,11 @@
 const Product = require("../models/Product");
 const { isProd } = require("../config");
+const { withRanks } = require("../services/bestSellers");
 const { isId } = require("../utils/http");
 
 const getAllProducts = async (req, res) => {
     try {
-        const product = await Product.find({ isActive: true }).sort({ createdAt: 1 });
+        const product = await withRanks(await Product.find({ isActive: true }).sort({ createdAt: 1 }));
         return res.status(200).json({ success: true, product });
     } catch (error) {
         return res.status(500).json({ success: false, message: error.message });
@@ -14,8 +15,10 @@ const getAllProducts = async (req, res) => {
 const getProductById = async (req, res) => {
     try {
         const { id } = req.params;
-        const product = isId(id) && (await Product.findById(id));
-        if (!product || !product.isActive) {
+        // Ranked together with the others: a place only means something among all of them.
+        const products = isId(id) ? await withRanks(await Product.find({ isActive: true })) : [];
+        const product = products.find((p) => String(p._id) === id.toLowerCase());
+        if (!product) {
             return res.status(404).json({ success: false, message: "Product not found" });
         }
         return res.status(200).json({ success: true, product });

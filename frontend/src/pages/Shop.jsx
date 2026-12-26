@@ -13,6 +13,7 @@ const lowest = (p) => Math.min(...p.variants.map((v) => v.price));
 
 const SORTS = {
     featured: ["Featured", () => 0],
+    selling: ["Best selling", (a, b) => (a.salesRank || Infinity) - (b.salesRank || Infinity) || 0],
     price: ["Price, low to high", (a, b) => lowest(a) - lowest(b)],
     protein: ["Most protein", (a, b) => b.proteinPerBarGrams - a.proteinPerBarGrams]
 };
@@ -30,6 +31,7 @@ export default function Shop() {
     const products = data.filter((p) => p.variants.length > 0);
     if (!products.length) return <Empty title="Nothing on the shelf yet">New bars are on the way. Please check back soon.</Empty>;
 
+    const best = products.filter((p) => p.bestSeller && inStock(p)).sort((a, b) => a.salesRank - b.salesRank);
     const wanted = search.trim().toLowerCase();
     const shown = products
         .filter((p) => (!onlyStock || inStock(p)) && `${p.name} ${p.description}`.toLowerCase().includes(wanted))
@@ -39,6 +41,12 @@ export default function Shop() {
     return (
         <>
             <Hero products={products} />
+            {best.length > 0 && (
+                <section aria-labelledby="best" className="shelf">
+                    <div className="shelf-head"><h2 id="best">Best sellers</h2></div>
+                    <ul className="grid">{best.map((p) => <li key={p._id}><Card product={p} /></li>)}</ul>
+                </section>
+            )}
             <section aria-labelledby="flavours" id="bars" className="shelf">
                 <div className="shelf-head">
                     <h2 id="flavours">Pick your flavour</h2>
@@ -103,6 +111,7 @@ function Card({ product }) {
     return (
         <Link to={`/products/${product._id}`} className={`card ${available ? "" : "card-out"}`}>
             <ProductArt product={product} />
+            {product.bestSeller && <span className="best-badge">Best seller</span>}
             <div className="card-body">
                 <h3>{product.name}</h3>
                 <p className="muted">{product.proteinPerBarGrams} g protein</p>
