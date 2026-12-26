@@ -14,6 +14,12 @@ export default function AdminSettings() {
 function SettingsForm({ initial }) {
     const toast = useToast();
     const [form, setForm] = useState(initial);
+    const [base, setBase] = useState(initial);
+    // Changed by another admin: follow, but keep what is being edited here.
+    if (base !== initial) {
+        setBase(initial);
+        setForm((f) => Object.fromEntries(Object.keys(initial).map((k) => [k, f[k] === base[k] ? initial[k] : f[k]])));
+    }
     const save = useAdminAction(
         () => api.patch("/admin/settings", Object.fromEntries(Object.entries(form).map(([k, v]) => [k, typeof initial[k] === "number" ? Number(v) : v]))),
         ({ settings }) => { setForm(settings); toast("Saved. New orders use these settings."); }

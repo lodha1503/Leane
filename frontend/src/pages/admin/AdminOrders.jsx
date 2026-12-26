@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { poll } from "../../live";
 import { PriceLines } from "../../components/PriceLines";
 import { Address } from "../Order";
 import { Button, Dialog, Empty, ErrorState, Field, Loading, Notice, Status, useToast } from "../../components/ui";
@@ -56,7 +57,7 @@ export default function AdminOrders() {
         queryKey: ["admin", "orders", filter, page],
         queryFn: () => api.get(`/admin/orders?page=${page}&${filter}`),
         placeholderData: keepPreviousData,
-        refetchInterval: 30_000
+        refetchInterval: () => poll(30_000)
     });
 
     // Search while typing, but not on every letter.
@@ -176,7 +177,8 @@ function OrderDetails({ id, actions, onCancel }) {
                 {canCancel(order) && <Button variant="danger" onClick={() => onCancel(order)}>Cancel order</Button>}
             </div>
             {(order.status === "SHIPPED" || shipment.updates?.length > 0) && <Updates order={order} />}
-            <NoteForm key={order.updatedAt} order={order} />
+            {/* Starts again only when what it edits was saved, not on every change of the order. */}
+            <NoteForm key={JSON.stringify([order.status === "PLACED" || order.status === "PAID", shipment.courier, shipment.trackingNumber, shipment.trackingUrl, shipment.expectedAt, order.adminNote])} order={order} />
         </>
     );
 }

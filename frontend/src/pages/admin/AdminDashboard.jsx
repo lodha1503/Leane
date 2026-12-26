@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api";
+import { poll } from "../../live";
 import { ErrorState, Loading, Status } from "../../components/ui";
 import { METHOD_LABEL, dateTime, money, orderNumber, packLabel, plural } from "../../format";
 import { useTodo } from "./shared";
@@ -17,9 +18,9 @@ export default function AdminDashboard() {
         queryKey: ["admin", "sales", days],
         queryFn: () => api.get(`/admin/sales?days=${days}`),
         placeholderData: keepPreviousData,
-        refetchInterval: 60_000
+        refetchInterval: () => poll(60_000)
     });
-    const recent = useQuery({ queryKey: ["admin", "orders", "recent"], queryFn: () => api.get("/admin/orders"), refetchInterval: 60_000 });
+    const recent = useQuery({ queryKey: ["admin", "orders", "recent"], queryFn: () => api.get("/admin/orders"), refetchInterval: () => poll(60_000) });
     const error = todo.error || sales.error || recent.error;
     if (error && !(todo.data && sales.data && recent.data)) {
         return <ErrorState error={error} onRetry={() => Promise.all([todo.refetch(), sales.refetch(), recent.refetch()])} />;

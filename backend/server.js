@@ -5,6 +5,7 @@ const { PORT, isProd, MONGO_URI } = require("./src/config");
 const app = require("./src/app");
 const { connect } = require("./src/db");
 const settings = require("./src/services/settings");
+const live = require("./src/services/live");
 const { startSweeper } = require("./src/services/sweeper");
 const { seedProducts } = require("./src/controllers/productController");
 
@@ -28,15 +29,15 @@ async function main() {
         if (err) throw err;
         console.log(`Server running on http://localhost:${PORT}`);
     });
+    live.attach(server);
 
     // Let running requests (checkouts, payments) finish before exiting.
     const stop = () => {
         clearInterval(sweeper);
         setTimeout(() => process.exit(1), 10_000).unref();
-        server.close(async () => {
-            await mongoose.disconnect();
-            process.exit(0);
-        });
+        live.close() // open pages first, or they would keep the server from closing
+            .then(() => mongoose.disconnect())
+            .then(() => process.exit(0));
     };
     process.once("SIGTERM", stop);
     process.once("SIGINT", stop);

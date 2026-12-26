@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { announce, changed } = require("../services/live");
 
 const cartSchema = new mongoose.Schema({
 
@@ -33,5 +34,9 @@ const cartSchema = new mongoose.Schema({
     timestamps:true
 }
 );
+
+announce(cartSchema, async ({ _id, user }) => {
+    if (user) changed(`user:${user}`, "cart");
+});
 
 module.exports = mongoose.model("Cart",cartSchema); 

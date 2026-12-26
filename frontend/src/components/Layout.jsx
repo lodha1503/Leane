@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useCart } from "../hooks";
+import { LiveUpdates } from "../live";
 import { CartIcon, UserIcon } from "./ui";
 
 export default function Layout() {
@@ -11,6 +12,7 @@ export default function Layout() {
     const count = useCart().data?.totalItems || 0;
     return (
         <>
+            <LiveUpdates />
             <a className="skip" href="#main">Skip to content</a>
             {announcement && <p className="announcement">{announcement}</p>}
             <header className="site-header">

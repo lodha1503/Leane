@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { announce, userChanged } = require("../services/live");
 
 const userSchema = new mongoose.Schema(
 {
@@ -32,5 +33,7 @@ const userSchema = new mongoose.Schema(
 {
     timestamps: true
 });
+
+announce(userSchema, userChanged);
 
 module.exports = mongoose.model("User", userSchema);

@@ -175,14 +175,14 @@ async function handleWebhook({ event, payload }) {
         if (order) await settle(order, String(payment.id));
     } else if (event === "payment.failed" && payment?.order_id) {
         // Not final: the customer can try again on the same order.
-        await Order.updateOne(
+        await Order.findOneAndUpdate(
             { "payment.gatewayOrderId": String(payment.order_id), status: "PLACED" },
             { "payment.lastError": String(payment.error_description || "Payment failed") }
         );
     } else if ((event === "refund.processed" || event === "refund.failed") && refund?.payment_id) {
         const failed = event === "refund.failed";
         if (failed) console.error(`Refund ${refund.id} failed at Razorpay, needs manual review`);
-        await Order.updateOne(
+        await Order.findOneAndUpdate(
             { refunds: { $elemMatch: { paymentId: String(refund.payment_id), status: { $ne: "PROCESSED" } } } },
             { $set: { "refunds.$.status": failed ? "FAILED" : "PROCESSED", "refunds.$.refundId": String(refund.id) } }
         );

@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { announce, orderChanged } = require("../services/live");
 const { onlineTotal, codTotal } = require("../services/pricing");
 const { ALL: PAYMENT_METHODS } = require("../services/methods");
 
@@ -130,5 +131,7 @@ orderSchema.index({ createdAt: -1 });
 orderSchema.index({ "shippingAddress.phone": 1 });
 orderSchema.index({ stockState: 1, status: 1 });
 orderSchema.index({ "refunds.status": 1 });
+
+announce(orderSchema, orderChanged);
 
 module.exports = mongoose.model("Order", orderSchema);

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api";
+import { poll } from "../../live";
 import { Button, useToast } from "../../components/ui";
 
 export const useTodo = () =>
-    useQuery({ queryKey: ["admin", "todo"], queryFn: () => api.get("/admin/todo"), refetchInterval: 30_000 });
+    useQuery({ queryKey: ["admin", "todo"], queryFn: () => api.get("/admin/todo"), refetchInterval: () => poll(30_000) });
 
 // Every change in the admin can move the dashboard, the lists and the shop.
 export function useAdminAction(mutationFn, onSuccess) {

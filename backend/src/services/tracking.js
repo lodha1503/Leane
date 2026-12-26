@@ -54,4 +54,4 @@ function track(order) {
     };
 }
 
-module.exports = { track, UPDATE_TYPES: Object.keys(LABELS) };
+module.exports = { LABELS, track, UPDATE_TYPES: Object.keys(LABELS) };

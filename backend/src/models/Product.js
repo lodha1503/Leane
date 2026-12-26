@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { announce, changed } = require("../services/live");
 
 const productSchema = new mongoose.Schema(
     {
@@ -83,5 +84,7 @@ const productSchema = new mongoose.Schema(
         timestamps:true
     }
 );
+
+announce(productSchema, () => { changed("all", "products"); changed("admin", "admin"); });
 
 module.exports = mongoose.model("Product", productSchema);

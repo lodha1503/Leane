@@ -5,6 +5,7 @@ import { api } from "../../api";
 import { ProductArt } from "../../components/Bar";
 import { Button, Dialog, Empty, ErrorState, Field, Loading, Notice, useToast } from "../../components/ui";
 import { money, packLabel } from "../../format";
+import { useSynced } from "../../hooks";
 
 const KEY = ["admin", "products"];
 
@@ -124,7 +125,7 @@ function Variants({ product }) {
 function VariantRow({ productId, variant }) {
     const toast = useToast();
     const [size, setSize] = useState("");
-    const [price, setPrice] = useState(variant?.price ?? "");
+    const [price, setPrice] = useSynced(variant?.price ?? "");
     const [change, setChange] = useState("");
     const save = useProductMutation(
         () => api.patch(`/admin/products/${productId}/variants/${variant?.packSize ?? Number(size)}`, {

@@ -30,12 +30,14 @@ that takes UPI, card and cash on delivery orders without ever selling the same b
 - Bars are held for 15 minutes while you pay; you can retry if a payment fails
 - Best sellers, worked out from the bars sold in the last 90 days
 - Order tracking with dated updates and a courier link, also without logging in
+- Pages update by themselves: stock, prices, cart, orders and tracking
 - A receipt for every order, to print or save as PDF
 - Cancel an order and get the money back
 
 **For the store owner**
 
 - A dashboard with sales and what needs doing today
+- New orders and payments appear at once, with a message
 - Search orders, ship them, post tracking updates, print packing slips and download a spreadsheet
 - Add products, change prices and adjust stock while customers are buying
 - Coupons, a customer list, and blocking a customer from ordering
@@ -117,6 +119,7 @@ flowchart LR
     B -.->|login codes, optional| R[(Redis)]
     B -->|SMS| T[Twilio]
     B <-->|payments, refunds, webhooks| P[Razorpay]
+    B -.->|live updates, Socket.IO| F
     W[Sweeper, every minute] --> B
 ```
 
@@ -178,6 +181,7 @@ All paths start with `/api`. Send the login token as `Authorization: Bearer <tok
 | Orders | `POST /orders/checkout`, `GET /orders`, `GET /orders/:id`, `POST /orders/:id/cancel`, `GET /orders/:id/tracking` | Customer |
 | Tracking | `POST /track` with the order number and mobile number | Everyone |
 | Shop message | `GET /shop` | Everyone |
+| Live updates | Socket.IO at `/live`: says what changed, never the data | Everyone, for what they may see |
 | Payments | `POST /payments/create`, `POST /payments/verify` | Customer |
 | Webhook | `POST /payments/webhook` | Razorpay, signed |
 | Admin | `/admin/orders`, `/admin/products`, `/admin/customers`, `/admin/coupons`, `/admin/settings` and more | Admin |
@@ -214,8 +218,8 @@ cd backend
 npm test
 ```
 
-The 46 tests cover the cart, checkout, payments, refunds, coupons, tracking, best sellers, admin and many customers buying at once. They use
-their own databases (`leane_test` and `leane_test_admin`) and a stand-in for Razorpay, so no real money or keys are involved.
+The 52 tests cover the cart, checkout, payments, refunds, coupons, tracking, best sellers, live updates, admin and many customers buying at once. They use
+their own databases (`leane_test`, `leane_test_admin` and `leane_test_live`) and a stand-in for Razorpay, so no real money or keys are involved.
 
 ## Going live
 

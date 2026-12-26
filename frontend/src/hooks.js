@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { awaitsPayment } from "./format";
+import { poll } from "./live";
 
 export const useProducts = () =>
     useQuery({ queryKey: ["products"], queryFn: async () => (await api.get("/products")).product });
@@ -49,7 +50,7 @@ export const useOrder = (id) =>
         queryKey: ["orders", id],
         queryFn: async () => (await api.get(`/orders/${id}`)).order,
         // While payment is open, the webhook or the expiry job can change it any time.
-        refetchInterval: (query) => (query.state.data && awaitsPayment(query.state.data) ? 8000 : false)
+        refetchInterval: (query) => (query.state.data && awaitsPayment(query.state.data) ? poll(8000) : false)
     });
 
 export function useStoreOrder() {
@@ -71,6 +72,18 @@ export function useSecondsUntil(when) {
         return () => clearInterval(timer);
     }, [when]);
     return seconds;
+}
+
+// Form state that starts from saved data. If the saved value changes elsewhere, the field
+// follows, unless it was edited here.
+export function useSynced(saved) {
+    const [base, setBase] = useState(saved);
+    const [value, setValue] = useState(saved);
+    if (!Object.is(base, saved)) {
+        setBase(saved);
+        if (String(value) === String(base)) setValue(saved);
+    }
+    return [value, setValue];
 }
 
 export function useTitle(title) {

@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { announce, changed } = require("../services/live");
 
 // One document. A value that isn't set falls back to the one in .env (see services/settings.js).
 const amount = { type: Number, min: 0 };
@@ -17,5 +18,8 @@ const settingsSchema = new mongoose.Schema(
     },
     { timestamps: true }
 );
+
+// The message goes out a moment later, when services/settings.js has applied the change.
+announce(settingsSchema, () => { changed("all", "shop"); changed("admin", "admin"); });
 
 module.exports = mongoose.model("Settings", settingsSchema);

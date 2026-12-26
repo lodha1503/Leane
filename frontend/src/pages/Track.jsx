@@ -5,10 +5,11 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { Button, ErrorState, Field, Loading, Notice } from "../components/ui";
 import { useTitle } from "../hooks";
+import { poll, useWatchOrder } from "../live";
 import { date, dateTime, money, packLabel } from "../format";
 
 // Keep looking while something can still change.
-const refetchInterval = (query) => (["DELIVERED", "CANCELLED", "RETURNED"].includes(query.state.data?.status) ? false : 60_000);
+const refetchInterval = (query) => (["DELIVERED", "CANCELLED", "RETURNED"].includes(query.state.data?.status) ? false : poll(60_000));
 
 // From your orders, when logged in.
 export function TrackOrder() {
@@ -37,6 +38,7 @@ export function TrackPublic() {
         enabled: !!asked,
         refetchInterval
     });
+    useWatchOrder(data?.id);
     if (data) return <><button type="button" className="link back" onClick={() => setAsked(null)}>Track another order</button><Tracking tracking={data} /></>;
     const submit = (e) => {
         e.preventDefault();

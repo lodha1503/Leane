@@ -4,7 +4,8 @@ const { settleStock } = require("../services/orders");
 const { processRefunds } = require("../services/payments");
 const { cancelAndRefund } = require("./orderController");
 const { toCsv } = require("../services/csv");
-const { UPDATE_TYPES } = require("../services/tracking");
+const { news } = require("../services/live");
+const { LABELS, UPDATE_TYPES } = require("../services/tracking");
 const { TO_SHIP, REFUND_ISSUE, COD_DUE } = require("../services/stats");
 const { HttpError, isId } = require("../utils/http");
 
@@ -141,6 +142,7 @@ const updateOrderStatus = async (req, res) => {
     );
     if (!order) throw new HttpError(409, `This order can't become ${status} from its current status`);
     await settleStock(order);
+    news(order.user, order._id, { SHIPPED: "Shipped", DELIVERED: "Delivered", RETURNED: "Returned to us" }[status]);
     if (status === "DELIVERED" && order.paymentMethod === "COD") {
         await Order.updateOne({ _id: order._id }, { "payment.paidAt": now }); // cash collected
     }
@@ -170,8 +172,9 @@ const addUpdate = async (req, res) => {
     if (!UPDATE_TYPES.includes(type)) throw new HttpError(400, `type must be one of ${UPDATE_TYPES.join(", ")}`);
     const update = { type, place: text(place, "place", 80), note: text(note, "note", 200), at: new Date() };
     const { _id } = await find(req.params.id);
-    const { matchedCount } = await Order.updateOne({ _id, status: "SHIPPED" }, { $push: { "shipment.updates": update } });
-    if (!matchedCount) throw new HttpError(409, "Updates can only be added while the parcel is on its way");
+    const order = await Order.findOneAndUpdate({ _id, status: "SHIPPED" }, { $push: { "shipment.updates": update } });
+    if (!order) throw new HttpError(409, "Updates can only be added while the parcel is on its way");
+    news(order.user, _id, LABELS[type]);
     res.status(201).json({ success: true, order: await find(req.params.id) });
 };
 const removeUpdate = async (req, res) => {
