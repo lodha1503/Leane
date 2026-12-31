@@ -7,6 +7,8 @@
 The online store for Leané protein bars: a React shop and admin, on a Node and MongoDB API<br>
 that takes UPI, card and cash on delivery orders without ever selling the same bar twice.
 
+### [Visit the shop](https://leane-shop.onrender.com)
+
 ![React 19](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)
 ![Vite 8](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)
 ![Express 5](https://img.shields.io/badge/Express-5-161717?logo=express&logoColor=white)
@@ -15,7 +17,7 @@ that takes UPI, card and cash on delivery orders without ever selling the same b
 
 [Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [API](#api) · [Going live](#going-live)
 
-<img src="docs/images/home.webp" alt="Leané home page with the Chocolate Brownie bar in the flavour carousel" width="100%">
+<a href="https://leane-shop.onrender.com"><img src="docs/images/home.webp" alt="Leané home page with the Chocolate Brownie bar in the flavour carousel" width="100%"></a>
 
 </div>
 
