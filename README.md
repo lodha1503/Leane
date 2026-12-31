@@ -202,6 +202,7 @@ The API reads `backend/.env`. For local development the example file works as it
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | UPI, cards and refunds | For online payment |
 | `REDIS_URL` | Shares login codes and limits between servers | Recommended when live |
 | `TRUST_PROXY` | Number of proxies in front of the API. Not needed on Render | Behind a proxy |
+| `RENDER_EXTERNAL_URL` | Set by Render itself. The API visits this address every 10 minutes, so a free service does not go to sleep | Never by hand |
 | `PORT`, `PAYMENT_WINDOW_MINUTES`, `COD_FEE` | Default to 5050, 15 and 20 | Optional |
 | `DELIVERY_FEE`, `FREE_DELIVERY_FROM`, `PREPAID_DISCOUNT_PERCENT` | Default to ₹50, ₹500 and 5 | Optional |
 
@@ -218,7 +219,7 @@ cd backend
 npm test
 ```
 
-The 52 tests cover the cart, checkout, payments, refunds, coupons, tracking, best sellers, live updates, admin and many customers buying at once. They use
+The 54 tests cover the cart, checkout, payments, refunds, coupons, tracking, best sellers, live updates, admin and many customers buying at once. They use
 their own databases (`leane_test`, `leane_test_admin` and `leane_test_live`) and a stand-in for Razorpay, so no real money or keys are involved.
 
 ## Going live

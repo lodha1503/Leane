@@ -7,6 +7,7 @@ const { connect } = require("./src/db");
 const settings = require("./src/services/settings");
 const live = require("./src/services/live");
 const { startSweeper } = require("./src/services/sweeper");
+const { keepAwake } = require("./src/services/keepAwake");
 const { seedProducts } = require("./src/controllers/productController");
 
 async function main() {
@@ -30,10 +31,12 @@ async function main() {
         console.log(`Server running on http://localhost:${PORT}`);
     });
     live.attach(server);
+    const visits = keepAwake();
 
     // Let running requests (checkouts, payments) finish before exiting.
     const stop = () => {
         clearInterval(sweeper);
+        clearInterval(visits);
         setTimeout(() => process.exit(1), 10_000).unref();
         live.close() // open pages first, or they would keep the server from closing
             .then(() => mongoose.disconnect())
