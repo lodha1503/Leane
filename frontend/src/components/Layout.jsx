@@ -28,7 +28,7 @@ export default function Layout() {
                             ? <NavLink to="/account" className="icon-btn" aria-label="Account"><UserIcon /></NavLink>
                             : <Link to="/login" className="btn btn-black btn-login"><UserIcon />Log in</Link>}
                         <NavLink to="/cart" className="icon-btn cart-link" aria-label={`Cart, ${count} items`}>
-                            <CartIcon />{count > 0 && <span className="badge">{count}</span>}
+                            <CartIcon />{count > 0 && <span className="badge" key={count}>{count}</span>}
                         </NavLink>
                     </div>
                 </div>

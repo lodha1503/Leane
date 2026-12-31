@@ -8,8 +8,15 @@ import { poll } from "./live";
 export const useProducts = () =>
     useQuery({ queryKey: ["products"], queryFn: async () => (await api.get("/products")).product });
 
-export const useProduct = (id) =>
-    useQuery({ queryKey: ["products", id], queryFn: async () => (await api.get(`/products/${id}`)).product });
+// Coming from the shop, the page shows what the list already knows while the latest is fetched.
+export function useProduct(id) {
+    const queryClient = useQueryClient();
+    return useQuery({
+        queryKey: ["products", id],
+        queryFn: async () => (await api.get(`/products/${id}`)).product,
+        placeholderData: () => queryClient.getQueryData(["products"])?.find((p) => p._id === id)
+    });
+}
 
 // /cart/total returns the cart with its products, the subtotal and any stock problems.
 export function useCart() {

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { loginPath, useAuth } from "../auth";
 import { ProductArt, flavour } from "../components/Bar";
 import { Nutrition } from "../components/Nutrition";
+import { flyToCart, tilt } from "../components/motion";
 import { Quantity } from "../components/Quantity";
 import { Button, ErrorState, Loading, useToast } from "../components/ui";
 import { useCartAction, useProduct, useTitle } from "../hooks";
@@ -26,6 +27,7 @@ function Details({ product }) {
     const toast = useToast();
     const { signedIn } = useAuth();
     const add = useCartAction("add");
+    const page = useRef(null);
     const variants = [...product.variants].sort((a, b) => a.packSize - b.packSize);
     const [size, setSize] = useState(() => (variants.find((v) => v.stock > 0) || variants[0])?.packSize);
     const [quantity, setQuantity] = useState(1);
@@ -46,16 +48,19 @@ function Details({ product }) {
             return;
         }
         add.mutate(line, {
-            onSuccess: () => toast(`${product.name} added to your cart`, { link: { to: "/cart", label: "View cart" } }),
+            onSuccess: () => {
+                flyToCart(page.current?.querySelector(".art-large"));
+                toast(`${product.name} added to your cart`, { link: { to: "/cart", label: "View cart" } });
+            },
             onError: (error) => toast(error.message, { tone: "bad" })
         });
     };
 
     return (
-        <article className="product" style={{ "--brand": dark, "--brand-dark": `color-mix(in srgb, ${dark} 80%, black)` }}>
-            <ProductArt product={product} pack={size} className="art-large" large />
+        <article className="product" ref={page} style={{ "--brand": dark, "--brand-dark": `color-mix(in srgb, ${dark} 80%, black)` }}>
+            <ProductArt product={product} pack={size} className="art-large" large style={{ viewTransitionName: "pack" }} {...tilt} />
             <div className="product-info">
-                <Link to="/" className="back">All bars</Link>
+                <Link to="/" viewTransition className="back">All bars</Link>
                 {product.bestSeller && <span className="best-badge">Best seller</span>}
                 <h1>{product.name}</h1>
                 <p className="lead">{product.description}</p>

@@ -1,0 +1,145 @@
+/*
+ * Movement in the shop, all of it inside "no-preference": whoever asks for less motion gets the
+ * plain page of styles.css. Only transform, opacity and clip-path move, so it stays smooth on phones.
+ * The parts that need script are in components/motion.jsx.
+ */
+.foil, .float, .lean, .stack .lean { display: block; position: relative; }
+.gloss { display: none; }
+.word { display: inline-block; white-space: pre; }
+.word > span { display: inline-block; }
+.flying { position: fixed; z-index: 40; pointer-events: none; will-change: transform; }
+
+/* header: the page shimmers through a little */
+.site-header { background: rgb(255 255 255 / .9); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); }
+
+@media (prefers-reduced-motion: no-preference) {
+    :root { --soft-out: cubic-bezier(.16, 1, .3, 1); --glide: cubic-bezier(.65, 0, .2, 1); }
+
+    @keyframes rise { from { opacity: 0; transform: translateY(26px); } }
+    @keyframes fade { from { opacity: 0; } }
+
+    /* ---------- Coming in while scrolling ---------- */
+    [data-reveal]:not([data-seen]) { opacity: 0; }
+    li[data-seen=now], .feature[data-seen=now] { animation: rise .9s var(--soft-out) calc(var(--i, 0) * 90ms) backwards; }
+
+    /* ---------- Light on the foil ---------- */
+    .gloss { display: block; position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-mask: var(--shape) center / 100% 100% no-repeat; mask: var(--shape) center / 100% 100% no-repeat; }
+    .gloss::before { content: ""; position: absolute; inset: -20% auto -20% 0; width: 46%; transform: translateX(-130%) skewX(-24deg); background: linear-gradient(90deg, transparent, rgb(255 255 255 / .5) 48%, rgb(255 255 255 / .16) 62%, transparent); }
+    @keyframes gloss { to { transform: translateX(330%) skewX(-24deg); } }
+
+    /* ---------- Hero ---------- */
+    .hero { animation: cut-in 1.25s var(--soft-out) backwards; }
+    @keyframes cut-in { from { --side: 104%; } }
+    .word { overflow: hidden; overflow: clip; overflow-clip-margin: .1em; vertical-align: top; padding-bottom: .12em; margin-bottom: -.12em; }
+    .word > span { animation: word .95s var(--soft-out) calc(var(--i) * 65ms + 80ms) backwards; }
+    @keyframes word { from { transform: translateY(105%) rotate(4deg); } }
+    .hero-copy p, .hero-copy .btn { animation: rise .9s var(--soft-out) .5s backwards; }
+    .hero-copy .btn { animation-delay: .6s; }
+    .hero-controls, .hero-facts { animation: fade .7s ease .55s backwards; }
+    .hero-name { animation: rise .6s var(--soft-out) .12s backwards; }
+
+    .hero-pack { animation: land .95s var(--soft-out) backwards; }
+    @keyframes land { from { opacity: 0; transform: translateX(calc(var(--step) * 34%)) rotate(calc(var(--step) * 20deg)) scale(.86); } }
+    .hero-pack-out { animation: leave .5s cubic-bezier(.5, 0, .9, .4) both; }
+    @keyframes leave { to { opacity: 0; transform: translateX(calc(var(--step) * -30%)) rotate(calc(var(--step) * -16deg)) scale(.88); } }
+    .hero-pack .float { animation: float 3.4s ease-in-out 1s infinite alternate; }
+    @keyframes float { from { transform: translateY(5px) rotate(-.5deg); } to { transform: translateY(-9px) rotate(.8deg); } }
+    .hero-pack .gloss::before { animation: gloss 1.5s cubic-bezier(.4, 0, .3, 1) .55s both; }
+
+    /* the dot of the current bar fills while it waits for the next */
+    .dots button { position: relative; }
+    .dots-auto [aria-current]::before { opacity: .35; }
+    .dots-auto [aria-current]::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 9px; margin: -4.5px 0 0 -10px; border-radius: 5px; background: currentColor; clip-path: inset(0 100% 0 0 round 5px); animation: wait var(--every) linear both; }
+    @keyframes wait { to { clip-path: inset(0 0 0 0 round 5px); } }
+
+    /* ---------- Leaning towards the mouse ---------- */
+    @media (hover: hover) and (pointer: fine) {
+        .lean { transform: perspective(900px) rotateY(calc(var(--tx, 0) * 9deg)) rotateX(calc(var(--ty, 0) * -7deg)); transition: transform .5s var(--soft-out); }
+        .hero .lean { transform: perspective(1200px) translate(calc(var(--tx, 0) * 9px), calc(var(--ty, 0) * 6px)) rotateY(calc(var(--tx, 0) * 11deg)) rotateX(calc(var(--ty, 0) * -8deg)); }
+        .stack:not(.stack-one) .lean { transform: none; }
+
+        .card .stack { transition: rotate .6s var(--soft-out), transform .6s var(--soft-out); }
+        .card:hover .stack-one { rotate: -3deg; transform: translateY(-5%) scale(1.07); }
+        .card .art { transition: box-shadow .5s; }
+        .card:hover .art { box-shadow: inset 0 -90px 90px -70px rgb(255 255 255 / .55); }
+        .card:hover .gloss::before, .feature:hover .gloss::before, .art-large:hover .gloss::before { animation: gloss 1.1s cubic-bezier(.4, 0, .3, 1); }
+        .feature .stack { transition: rotate .7s var(--soft-out), transform .7s var(--soft-out); }
+        .feature:hover .stack-one { rotate: -4deg; transform: scale(1.05); }
+        .feature-go { transition: translate .4s var(--soft-out); }
+        .feature:hover .feature-go { translate: 6px 0; }
+    }
+    .feature[data-seen=now] { animation: rise 1s var(--soft-out) backwards, feature-cut 1.4s var(--soft-out) backwards; }
+    @keyframes feature-cut { from { --side: 100%; } }
+    .feature[data-seen=now] .stack { animation: slide-in 1.2s var(--soft-out) .1s backwards; }
+    @keyframes slide-in { from { opacity: 0; transform: translateX(28%) rotate(14deg); } }
+    /* no mouse, so the light comes by once on its own */
+    @media (hover: none) { [data-seen=now] .gloss::before { animation: gloss 1.4s cubic-bezier(.4, 0, .3, 1) .5s both; } }
+
+    /* ---------- Buttons: the wrapper's cut runs across ---------- */
+    .hero .btn-primary, .buy .btn-primary { position: relative; isolation: isolate; overflow: hidden; }
+    .hero .btn-primary::before, .buy .btn-primary::before { content: ""; position: absolute; z-index: -1; inset: 0 -20%; background: rgb(255 255 255 / .16); transform: translateX(-112%) skewX(-24deg); transition: transform .55s var(--soft-out); }
+    .hero .btn-primary:hover:not(:disabled)::before, .buy .btn-primary:hover:not(:disabled)::before { transform: translateX(0) skewX(-24deg); }
+    .btn { transition: background-color .15s, border-color .15s, scale .2s; }
+    .btn:active:not(:disabled) { scale: .97; }
+
+    /* ---------- Three moments of the day ---------- */
+    @media (min-height: 30rem) {
+        .moments { --slant: 22vw; height: calc(100svh - 64px + 150vh); margin: 5rem calc(50% - 50vw) 0; padding: 0; }
+        .moments-stage { position: sticky; top: 64px; height: calc(100svh - 64px); overflow: hidden; overflow: clip; isolation: isolate; }
+        .moments h2, .moments li > .moments-again { position: absolute; z-index: 1; left: 0; right: 0; top: clamp(2rem, 9vh, 6rem); margin: 0; padding-inline: max(1rem, calc(50vw - 580px)); max-width: none; font-family: var(--display); font-size: clamp(2.5rem, 1.3rem + 4.6vw, 5.4rem); line-height: 1.02; color: #3d2203; text-wrap: initial; }
+        .moments li > .moments-again { display: block; color: inherit; }
+        .moments ul { display: block; }
+        .moments li { position: absolute; inset: 0; padding: 0; border-radius: 0; }
+        .moments li:nth-child(1) { z-index: 0; }
+        .moments li:nth-child(2) { z-index: 2; --cut-at: var(--second, 0); }
+        .moments li:nth-child(3) { z-index: 3; --cut-at: var(--third, 0); }
+        .moments li:nth-child(n + 2) { --x: calc(100% + var(--slant) - var(--cut-at) * (100% + 2 * var(--slant))); clip-path: polygon(calc(var(--x) + var(--slant)) 0, 200% 0, 200% 100%, calc(var(--x) - var(--slant)) 100%); }
+        .moments li > div { position: absolute; left: max(1rem, calc(50vw - 580px)); bottom: clamp(2rem, 10vh, 6rem); width: min(24rem, 100% - 2rem); }
+        .moments h3 { font-size: clamp(1.9rem, 1.4rem + 1.5vw, 2.7rem); }
+        .moments li > div p { font-size: 1.2rem; }
+        .moments-bar { display: block; position: absolute; z-index: 4; right: max(-4vw, calc(50vw - 660px)); top: 50%; width: min(56vw, 47rem); margin-top: calc(min(56vw, 47rem) * -.16); pointer-events: none; will-change: transform; transform: translateY(calc((var(--at, 0) - .5) * -7vh)) rotate(calc(-24deg + var(--at, 0) * 42deg)) scale(calc(.94 + var(--at, 0) * .1)); }
+        .moments-bar .bar { filter: drop-shadow(0 1.6em 1.6em rgb(42 21 12 / .34)); }
+        .moments-bar .gloss::before { transform: translateX(calc(-130% + var(--at, 0) * 460%)) skewX(-24deg); }
+    }
+
+    /* ---------- The back of the pack ---------- */
+    .label[data-reveal]:not([data-seen]) { opacity: 1; }
+    .label:not([data-seen]) :is(.label-copy > *, .label-facts > *) { opacity: 0; }
+    .label[data-seen=now] .label-copy > * { animation: rise .9s var(--soft-out) backwards; }
+    .label[data-seen=now] .label-copy > :nth-child(2) { animation-delay: .1s; }
+    .label[data-seen=now] .label-copy > .script { animation: write 1.7s cubic-bezier(.45, .1, .4, 1) .45s backwards; }
+    @keyframes write { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% -2% -20% 0); } }
+    .label[data-seen=now] .label-facts > * { animation: fade .8s ease .15s backwards; }
+    .label[data-seen=now] tr { animation: rise .7s var(--soft-out) calc(var(--i) * 55ms + .2s) backwards; }
+
+    /* ---------- Product page ---------- */
+    .product-info > * { animation: rise .75s var(--soft-out) backwards; }
+    .product-info > :nth-child(2) { animation-delay: .05s; }
+    .product-info > :nth-child(3) { animation-delay: .1s; }
+    .product-info > :nth-child(4) { animation-delay: .15s; }
+    .product-info > :nth-child(n + 5) { animation-delay: .2s; }
+    .art-large .stack:not(.stack-one) > .lean { animation: pile .6s var(--soft-out) calc(var(--i) * 45ms) backwards; }
+    @keyframes pile { from { opacity: 0; transform: translateY(-46px) rotate(-7deg); } }
+    .art-large .gloss::before { animation: gloss 1.4s cubic-bezier(.4, 0, .3, 1) .6s both; }
+    .pack { transition: border-color .2s, background-color .2s, translate .35s var(--soft-out); }
+    @media (hover: hover) { .pack:not(.pack-out):hover { translate: 4px 0; } }
+
+    /* ---------- Cart and messages ---------- */
+    .badge { animation: pop .5s cubic-bezier(.3, 1.6, .5, 1); }
+    @keyframes pop { from { transform: scale(.2); } }
+    .toast { animation: toast .55s var(--soft-out); }
+    @keyframes toast { from { opacity: 0; transform: translateY(24px) scale(.96); } }
+
+    /* ---------- From the shop to a product and back ---------- */
+    ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }
+    ::view-transition-group(pack) { animation-duration: .6s; animation-timing-function: var(--glide); }
+    /* both pictures as wide as the frame and centred, so the two bars lie exactly on each other */
+    ::view-transition-image-pair(pack) { overflow: hidden; border-radius: 22px; }
+    ::view-transition-old(pack), ::view-transition-new(pack) { width: 100%; height: auto; top: 50%; transform: translateY(-50%); animation-duration: .45s; }
+}
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+@media (prefers-reduced-motion: no-preference) and (min-height: 30rem) and (max-width: 860px) {
+    .moments { --slant: 34vw; margin-top: 3.5rem; }
+    .moments-bar { right: -5vw; width: 100vw; top: 47%; margin-top: -18vw; }
+}
+@media print { [data-reveal] { opacity: 1 !important; } }

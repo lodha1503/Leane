@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { ProductArt } from "../components/Bar";
+import { Link, useViewTransitionState } from "react-router-dom";
+import { Bar, ProductArt, flavour } from "../components/Bar";
 import { Hero } from "../components/Hero";
 import { Nutrition } from "../components/Nutrition";
+import { reveal, tilt, useScrollThrough } from "../components/motion";
 import { Button, Empty, ErrorState, Loading } from "../components/ui";
 import { useProducts, useTitle } from "../hooks";
 import { money } from "../format";
-import { PACKS } from "../packs";
+import { PACKS, packFor } from "../packs";
 
 const inStock = (p) => p.variants.some((v) => v.stock > 0);
 const lowest = (p) => Math.min(...p.variants.map((v) => v.price));
@@ -25,7 +26,7 @@ export default function Shop() {
     const [sort, setSort] = useState("featured");
     const [onlyStock, setOnlyStock] = useState(false);
 
-    if (isPending) return <Loading label="Loading the shop" />;
+    if (isPending) return <><Hero products={[]} /><Loading label="Loading the shop" /></>;
     if (error) return <ErrorState error={error} onRetry={refetch} />;
 
     const products = data.filter((p) => p.variants.length > 0);
@@ -43,8 +44,8 @@ export default function Shop() {
             <Hero products={products} />
             {best.length > 0 && (
                 <section aria-labelledby="best" className="shelf">
-                    <div className="shelf-head"><h2 id="best">Best sellers</h2></div>
-                    <ul className="grid">{best.map((p) => <li key={p._id}><Card product={p} /></li>)}</ul>
+                    <div className="shelf-head"><h2 id="best">{best.length > 1 ? "Best sellers" : "The best seller"}</h2></div>
+                    {best.length > 1 ? <Shelf name="best" products={best} /> : <Feature product={best[0]} />}
                 </section>
             )}
             <section aria-labelledby="flavours" id="bars" className="shelf">
@@ -59,7 +60,7 @@ export default function Shop() {
                     </div>
                 </div>
                 {shown.length ? (
-                    <ul className="grid">{shown.map((p) => <li key={p._id}><Card product={p} /></li>)}</ul>
+                    <Shelf name="all" products={shown} />
                 ) : (
                     <Empty title="No bars match" action={<Button variant="secondary" onClick={() => { setSearch(""); setOnlyStock(false); }}>Clear filters</Button>} />
                 )}
@@ -76,11 +77,35 @@ const MOMENTS = [
     ["On the long days", "220 calories that keep you on plan when lunch isn't happening."]
 ];
 
+/*
+ * One bar turns through three moments of the day while the colours change behind it along the
+ * wrapper's diagonal. The heading is repeated in every colour, so the cut runs through the letters.
+ * With less motion, or on a very low screen, these are three plain cards.
+ */
+const part = (at, from, to) => Math.min(1, Math.max(0, (at - from) / (to - from)));
+function turn(section, at) {
+    section.style.setProperty("--at", at.toFixed(4));
+    section.style.setProperty("--second", part(at, 0.14, 0.44).toFixed(4));
+    section.style.setProperty("--third", part(at, 0.58, 0.88).toFixed(4));
+}
+
 function Moments() {
+    const ref = useScrollThrough(turn);
+    const heading = "Show up. We'll handle the fuel.";
     return (
-        <section className="moments" aria-labelledby="moments">
-            <h2 id="moments">Show up. We'll handle the fuel.</h2>
-            <ul>{MOMENTS.map(([title, text]) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}</ul>
+        <section className="moments" aria-labelledby="moments" ref={ref}>
+            <div className="moments-stage">
+                <h2 id="moments">{heading}</h2>
+                <ul>
+                    {MOMENTS.map(([title, text], i) => (
+                        <li key={title}>
+                            {i > 0 && <p className="moments-again" aria-hidden="true">{heading}</p>}
+                            <div><h3>{title}</h3><p>{text}</p></div>
+                        </li>
+                    ))}
+                </ul>
+                <div className="moments-bar" aria-hidden="true"><Bar name={PACKS[0].name} large gloss /></div>
+            </div>
         </section>
     );
 }
@@ -89,7 +114,7 @@ function Moments() {
 function Label() {
     const pack = PACKS[0];
     return (
-        <section className="label bleed" aria-labelledby="label">
+        <section className="label bleed" aria-labelledby="label" data-reveal="label" ref={reveal}>
             <div className="wrap label-inner">
                 <div className="label-copy">
                     <h2 id="label">More than a protein bar</h2>
@@ -106,17 +131,57 @@ function Label() {
     );
 }
 
-function Card({ product }) {
+const Shelf = ({ name, products }) => (
+    <ul className="grid">
+        {products.map((p, i) => (
+            <li key={p._id} data-reveal={`${name}-${p._id}`} ref={reveal} style={{ "--i": i % 3 }}><Card product={p} shelf={name} /></li>
+        ))}
+    </ul>
+);
+
+// The picture that was clicked grows into the one on the product page, and shrinks back on return.
+// A bar can be on two shelves, and only one of them may take part.
+let clicked = null;
+function useGrowing(product, shelf) {
+    const to = `/products/${product._id}`;
+    const moving = useViewTransitionState(to);
+    const key = `${shelf}-${product._id}`;
+    return {
+        link: { to, viewTransition: true, onClick: () => { clicked = key; } },
+        style: moving && clicked === key ? { viewTransitionName: "pack" } : undefined
+    };
+}
+
+function Card({ product, shelf }) {
     const available = inStock(product);
+    const { link, style } = useGrowing(product, shelf);
     return (
-        <Link to={`/products/${product._id}`} className={`card ${available ? "" : "card-out"}`}>
-            <ProductArt product={product} />
+        <Link {...link} className={`card ${available ? "" : "card-out"}`} {...tilt}>
+            <ProductArt product={product} style={style} />
             {product.bestSeller && <span className="best-badge">Best seller</span>}
             <div className="card-body">
                 <h3>{product.name}</h3>
                 <p className="muted">{product.proteinPerBarGrams} g protein</p>
                 <p className="card-price">{available ? <>From <strong>{money(lowest(product))}</strong></> : "Sold out"}</p>
             </div>
+        </Link>
+    );
+}
+
+// A single best seller gets the whole width, in the colours of its wrapper.
+function Feature({ product }) {
+    const { light, dark } = packFor(product.name) || flavour(product.name);
+    const { link, style } = useGrowing(product, "feature");
+    return (
+        <Link {...link} className="feature" {...tilt} data-reveal={`feature-${product._id}`} ref={reveal} style={{ "--light": light, "--dark": dark }}>
+            <div className="feature-copy">
+                <span className="best-badge">Best seller</span>
+                <h3>{product.name}</h3>
+                <p>{product.description}</p>
+                <p className="feature-price">From <strong>{money(lowest(product))}</strong></p>
+                <span className="feature-go">See the bar</span>
+            </div>
+            <ProductArt product={product} large style={{ background: "none", ...style }} />
         </Link>
     );
 }

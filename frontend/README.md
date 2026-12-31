@@ -40,3 +40,6 @@ The base is white and black; each flavour brings its own colour. Base colours an
   are mock-ups made from them.
 - New flavours get a wrapper drawn in the same design (`src/components/Bar.jsx`).
 - A photo link added in the admin replaces either of these.
+
+Movement is kept apart from the rest: `src/motion.css` and `src/components/motion.jsx`. It runs along the wrapper's
+diagonal cut, and visitors whose device asks for less motion get the plain page.

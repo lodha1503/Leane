@@ -26,10 +26,15 @@ const OUTLINE =
     `L${side(320, -1).reverse().join(" L")} L303,1 C290,1 286,10 268,10 H52 C34,10 30,1 17,1 Z`;
 
 // The pack picture when we have an up-to-date one, otherwise a drawing in the same design.
-export function Bar({ name, protein, className = "", large }) {
+// `gloss` lets light run over the foil of the picture now and then (motion.css).
+export function Bar({ name, protein, className = "", large, gloss }) {
     const pack = packFor(name);
     const current = pack && (!pack.protein || !protein || pack.protein === protein);
-    if (current) return <img className={`bar ${className}`} src={packPhoto(pack, !large)} alt="" width="1263" height="479" />;
+    if (current) {
+        const picture = <img className={`bar ${className}`} src={packPhoto(pack, !large)} alt="" width="1263" height="479" />;
+        if (!gloss) return picture;
+        return <span className="foil" style={{ "--shape": `url(${packPhoto(pack, true)})` }}>{picture}<span className="gloss" /></span>;
+    }
     return <DrawnBar name={name} protein={protein} className={className} />;
 }
 
@@ -70,17 +75,19 @@ function DrawnBar({ name, protein, className }) {
 
 // A photo link from the admin if there is one, otherwise the wrapper on a matching panel.
 // `pack` stacks that many bars, so the picture shows what is being bought.
-export function ProductArt({ product, pack = 1, className = "", large }) {
+export function ProductArt({ product, pack = 1, className = "", large, style, ...props }) {
     const photo = product.images?.[0];
     if (photo) {
-        return <div className={`art art-photo ${className}`}><img src={photo} alt={product.name} loading="lazy" /></div>;
+        return <div {...props} className={`art art-photo ${className}`} style={style}><img src={photo} alt={product.name} loading="lazy" /></div>;
     }
     const count = Math.min(pack, 12);
     return (
-        <div className={`art ${className}`} style={{ background: flavour(product.name).panel }} role="img" aria-label={`${product.name} wrapper`}>
-            <div className={`stack ${count === 1 ? "stack-one" : ""}`} style={{ "--columns": count > 6 ? 2 : 1 }}>
+        <div {...props} className={`art ${className}`} style={{ background: flavour(product.name).panel, ...style }} role="img" aria-label={`${product.name} wrapper`}>
+            <div className={`stack ${count === 1 ? "stack-one" : ""}`} style={{ "--columns": count > 6 ? 2 : 1 }} key={count === 1 ? "one" : "many"}>
                 {Array.from({ length: count }, (_, i) => (
-                    <Bar key={i} name={product.name} protein={product.proteinPerBarGrams} large={large && count === 1} />
+                    <span key={i} className="lean" style={{ "--i": i }}>
+                        <Bar name={product.name} protein={product.proteinPerBarGrams} large={large && count === 1} gloss={count === 1} />
+                    </span>
                 ))}
             </div>
         </div>

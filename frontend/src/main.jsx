@@ -9,6 +9,7 @@ import "@fontsource/barlow/600.css";
 import "@fontsource/barlow/700.css";
 import "@fontsource/nothing-you-could-do/400.css";
 import "./styles.css";
+import "./motion.css";
 import { AuthProvider, RequireAdmin, RequireAuth } from "./auth";
 import { Button, Empty, Loading, ToastProvider } from "./components/ui";
 import Layout from "./components/Layout";
